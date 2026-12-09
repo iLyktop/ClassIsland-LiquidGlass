@@ -1,0 +1,215 @@
+<ci:SettingsPageBase x:Class="ClassIsland.LiquidGlassPlugin.Views.LiquidGlassSettingsPage"
+                     xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:ci="http://classisland.tech/schemas/xaml/core"
+                     xmlns:ui="clr-namespace:FluentAvalonia.UI.Controls;assembly=FluentAvalonia"
+                     xmlns:controls="clr-namespace:ClassIsland.LiquidGlassPlugin.Controls">
+    <ScrollViewer>
+        <StackPanel Classes="settings-container animated-intro" Spacing="8" Margin="0,0,0,24">
+            <ci:IconText Glyph="&#xe2b7;" Text="实时液态玻璃预览" Margin="0,0,0,2" />
+            <controls:LiquidGlassPreviewStage Margin="0,0,0,4" />
+
+            <Border CornerRadius="12"
+                    Padding="12,8"
+                    Margin="0,0,0,4"
+                    Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <TextBlock x:Name="TextDiagnostics"
+                           Text="捕获状态：初始化中"
+                           FontSize="12"
+                           Opacity="0.86"
+                           TextWrapping="Wrap" />
+            </Border>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe8c1;}"
+                                 Header="课表文字颜色模式"
+                                 Description="推荐「智能自适应下方背景」：实时采样课表岛正下方画面亮度，深色/纯黑背景自动切纯白锐利字，浅色/纯白背景自动切深黑字。">
+                <ui:SettingsExpander.Footer>
+                    <ComboBox x:Name="ComboTextColorMode"
+                              Width="220"
+                              SelectionChanged="ComboTextColorMode_OnSelectionChanged">
+                        <ComboBoxItem Content="智能自适应下方背景（推荐）" />
+                        <ComboBoxItem Content="高对比黑字白边" />
+                        <ComboBoxItem Content="跟随系统主题" />
+                    </ComboBox>
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe67a;}"
+                                 Header="边缘折射收敛度（边缘提早折射）"
+                                 Description="调节纯凸透镜向内折射深度（0% ~ 100%）。越高越紧贴玻璃边缘平滑弯曲、窗口刚进入边缘即触发自然折射；调低则偏向深景放大镜感。">
+                <ui:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider x:Name="SliderEdgeSensitivity"
+                                Width="180"
+                                Minimum="0"
+                                Maximum="1"
+                                TickFrequency="0.01"
+                                IsSnapToTickEnabled="False"
+                                VerticalAlignment="Center"
+                                ValueChanged="SliderEdgeSensitivity_OnValueChanged" />
+                        <TextBlock x:Name="TextEdgeSensitivityValue"
+                                   Width="48"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center" />
+                        <Button Click="ButtonResetEdgeSensitivity_OnClick"
+                                ToolTip.Tip="重置边缘折射收敛度 (65%)"
+                                Theme="{StaticResource TransparentButton}"
+                                Content="{ci:FluentIcon &#xe0bd;}" />
+                    </StackPanel>
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe09c;}"
+                                 Header="左右侧折射增益"
+                                 Description="平滑微调课表岛左右两侧的横向折射强度与色散（0.5x ~ 2.0x，默认 1.15x，保持四角各向同性平滑无折痕）。">
+                <ui:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider x:Name="SliderSideBoost"
+                                Width="180"
+                                Minimum="0.5"
+                                Maximum="2.0"
+                                TickFrequency="0.05"
+                                IsSnapToTickEnabled="False"
+                                VerticalAlignment="Center"
+                                ValueChanged="SliderSideBoost_OnValueChanged" />
+                        <TextBlock x:Name="TextSideBoostValue"
+                                   Width="48"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center" />
+                        <Button Click="ButtonResetSideBoost_OnClick"
+                                ToolTip.Tip="重置左右侧增益 (1.15x)"
+                                Theme="{StaticResource TransparentButton}"
+                                Content="{ci:FluentIcon &#xe0bd;}" />
+                    </StackPanel>
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xeeb1;}"
+                                 Header="液态玻璃通透度"
+                                 Description="无级调节全局液态玻璃的清澈通透与磨砂雾化程度，越高越接近晶莹透亮折射玻璃。">
+                <ui:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider x:Name="SliderTransparency"
+                                Width="180"
+                                Minimum="0"
+                                Maximum="1"
+                                TickFrequency="0.001"
+                                IsSnapToTickEnabled="False"
+                                VerticalAlignment="Center"
+                                ValueChanged="SliderTransparency_OnValueChanged" />
+                        <TextBlock x:Name="TextTransparencyValue"
+                                   Width="48"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center" />
+                        <Button Click="ButtonResetTransparency_OnClick"
+                                ToolTip.Tip="重置通透度 (88%)"
+                                Theme="{StaticResource TransparentButton}"
+                                Content="{ci:FluentIcon &#xe0bd;}" />
+                    </StackPanel>
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe678;}"
+                                 Header="液态玻璃折射强度"
+                                 Description="无级调节圆角凸透镜边缘的实时折射弯曲与 RGB 色散强度（0 ~ 160）。">
+                <ui:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider x:Name="SliderRefraction"
+                                Width="180"
+                                Minimum="0"
+                                Maximum="160"
+                                TickFrequency="0.1"
+                                IsSnapToTickEnabled="False"
+                                VerticalAlignment="Center"
+                                ValueChanged="SliderRefraction_OnValueChanged" />
+                        <TextBlock x:Name="TextRefractionValue"
+                                   Width="48"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center" />
+                        <Button Click="ButtonResetRefraction_OnClick"
+                                ToolTip.Tip="重置折射强度 (72)"
+                                Theme="{StaticResource TransparentButton}"
+                                Content="{ci:FluentIcon &#xe0bd;}" />
+                    </StackPanel>
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe955;}"
+                                 Header="主界面帧数调节"
+                                 Description="调节主界面液态玻璃流体、果冻动效与实时折射渲染的目标帧率（10 ~ 240 FPS），调低省性能、调高更丝滑。">
+                <ui:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Content="30" Padding="8,3" FontSize="12" Click="ButtonFps30_OnClick" />
+                        <Button Content="60" Padding="8,3" FontSize="12" Click="ButtonFps60_OnClick" />
+                        <Button Content="120" Padding="8,3" FontSize="12" Click="ButtonFps120_OnClick" />
+                        <Slider x:Name="SliderTargetFps"
+                                Width="140"
+                                Minimum="10"
+                                Maximum="240"
+                                TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center"
+                                ValueChanged="SliderTargetFps_OnValueChanged" />
+                        <TextBlock x:Name="TextTargetFpsValue"
+                                   Width="56"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe81f;}"
+                                 Header="折射背景采样频率"
+                                 Description="调节 DXGI 硬件桌面复制的采样频率（10 ~ 120 FPS）。静态画面自动休眠零占用，滑动网页/播放 PPT 时按此频率实时更新折射。">
+                <ui:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Content="30" Padding="8,3" FontSize="12" Click="ButtonCapFps30_OnClick" />
+                        <Button Content="60" Padding="8,3" FontSize="12" Click="ButtonCapFps60_OnClick" />
+                        <Button Content="120" Padding="8,3" FontSize="12" Click="ButtonCapFps120_OnClick" />
+                        <Slider x:Name="SliderCaptureFps"
+                                Width="140"
+                                Minimum="10"
+                                Maximum="120"
+                                TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center"
+                                ValueChanged="SliderCaptureFps_OnValueChanged" />
+                        <TextBlock x:Name="TextCaptureFpsValue"
+                                   Width="56"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe950;}"
+                                 Header="DXGI 硬件桌面复制捕获（推荐）"
+                                 Description="启用 GPU 显存直读捕获桌面与全屏 PPT/视频画面，内置 GPU 静止帧复用与全屏防壁纸误覆盖保护。">
+                <ui:SettingsExpander.Footer>
+                    <ToggleSwitch x:Name="ToggleDxgiCapture"
+                                  IsCheckedChanged="ToggleDxgiCapture_OnIsCheckedChanged" />
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe6b0;}"
+                                 Header="主界面软体果冻拖拽动效"
+                                 Description="鼠标按住拖拽课表岛时触发真实物理弹簧果冻拉伸与回弹形变。">
+                <ui:SettingsExpander.Footer>
+                    <ToggleSwitch x:Name="ToggleMainWindowJelly"
+                                  IsCheckedChanged="ToggleMainWindowJelly_OnIsCheckedChanged" />
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+
+            <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xea8c;}"
+                                 Header="预览舞台动态极光背景"
+                                 Description="仅控制上方液态玻璃预览舞台的流动极光底色；设置页、档案编辑器与课表编辑器均保持实心清晰背景。">
+                <ui:SettingsExpander.Footer>
+                    <ToggleSwitch x:Name="ToggleGeminiBg"
+                                  IsCheckedChanged="ToggleGeminiBg_OnIsCheckedChanged" />
+                </ui:SettingsExpander.Footer>
+            </ui:SettingsExpander>
+        </StackPanel>
+    </ScrollViewer>
+</ci:SettingsPageBase>
