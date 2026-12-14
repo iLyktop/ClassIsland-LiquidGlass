@@ -32,3 +32,10 @@
 - **[ClassIsland](https://github.com/ClassIsland/ClassIsland)**：一款适用于班级多媒体屏幕的课表信息显示软件，本插件基于 ClassIsland 2.x 开发。
 - **[qmsdh/Liquid-Glass](https://github.com/qmsdh/Liquid-Glass)**：WebGL 液态玻璃效果项目，本插件的液态玻璃效果移植自该项目。
 
+## 开发者与共创者
+
+- **[@iLyktop](https://github.com/iLyktop)**（仓库管理者 / 核心开发）：插件整体架构、实时折射与核心功能实现
+- **[@qmsdh](https://github.com/qmsdh)**（核心开发）：WebGL 液态玻璃底层效果原型设计
+- **一个不愿意透露姓名的开发者**（共创开发者）：下拉灵动岛 Q 弹物理阻尼动效设计与交互实现
+
+
