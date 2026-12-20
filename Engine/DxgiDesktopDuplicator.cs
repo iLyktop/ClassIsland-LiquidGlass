@@ -191,14 +191,14 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 	{
 		Reset();
 		nint ppFactory = IntPtr.Zero;
+		nint num = IntPtr.Zero;
+		nint num2 = IntPtr.Zero;
 		try
 		{
 			if (CreateDXGIFactory1(in IID_IDXGIFactory1, out ppFactory) < 0 || ppFactory == IntPtr.Zero)
 			{
 				return false;
 			}
-			nint num = IntPtr.Zero;
-			nint num2 = IntPtr.Zero;
 			DXGI_OUTPUT_DESC desc = default;
 			DXGI_OUTPUT_DESC dXGI_OUTPUT_DESC = default;
 			for (uint num3 = 0u; num3 < 16; num3++)
@@ -228,8 +228,6 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 							{
 								if (TryCreateDuplicationForOutput(zero, zero2, dXGI_OUTPUT_DESC))
 								{
-									Release(num2);
-									Release(num);
 									return true;
 								}
 							}
@@ -255,10 +253,7 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 			}
 			if (num2 != IntPtr.Zero && num != IntPtr.Zero)
 			{
-				bool result = TryCreateDuplicationForOutput(num, num2, desc);
-				Release(num2);
-				Release(num);
-				return result;
+				return TryCreateDuplicationForOutput(num, num2, desc);
 			}
 			return false;
 		}
@@ -269,6 +264,8 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 		}
 		finally
 		{
+			Release(num2);
+			Release(num);
 			Release(ppFactory);
 		}
 	}
@@ -394,10 +391,14 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 
 	private unsafe bool CopyStripFromTexture(nint sourceTex, uint texW, uint texH, uint format, int screenX, int screenY, int width, int height, byte[] destBgra)
 	{
-		int num = Math.Clamp(screenX - _monLeft, 0, (int)(texW - 1));
-		int num2 = Math.Clamp(screenY - _monTop, 0, (int)(texH - 1));
-		int num3 = Math.Clamp(width, 1, (int)texW - num);
-		int num4 = Math.Clamp(height, 1, (int)texH - num2);
+		int relX = screenX - _monLeft;
+		int relY = screenY - _monTop;
+		int dstOffX = Math.Clamp(relX < 0 ? -relX : 0, 0, width - 1);
+		int dstOffY = Math.Clamp(relY < 0 ? -relY : 0, 0, height - 1);
+		int num = Math.Clamp(relX, 0, (int)(texW - 1));
+		int num2 = Math.Clamp(relY, 0, (int)(texH - 1));
+		int num3 = Math.Clamp(width - dstOffX, 1, (int)texW - num);
+		int num4 = Math.Clamp(height - dstOffY, 1, (int)texH - num2);
 		if (!EnsureStagingTexture((uint)num3, (uint)num4, format))
 		{
 			return false;
@@ -421,16 +422,17 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 		{
 			byte* ptr = (byte*)((IntPtr)d3D11_MAPPED_SUBRESOURCE.pData).ToPointer();
 			int num5 = width * 4;
-			int num6 = num3 * 4;
-			bool flag = format == 28;
-			bool flag2 = format == 10;
+			bool isRgba8 = format == 28;
+			bool isRgba16F = format == 10;
+			bool isR10G10B10A2 = format == 24;
 			fixed (byte* ptr2 = destBgra)
 			{
 				for (int i = 0; i < num4; i++)
 				{
 					byte* ptr3 = ptr + (nint)i * (nint)d3D11_MAPPED_SUBRESOURCE.RowPitch;
-					byte* ptr4 = ptr2 + (nint)i * (nint)num5;
-					if (flag2)
+					byte* rowStart = ptr2 + (nint)(dstOffY + i) * (nint)num5;
+					byte* ptr4 = rowStart + (nint)dstOffX * 4;
+					if (isRgba16F)
 					{
 						Half* ptr5 = (Half*)ptr3;
 						for (int j = 0; j < num3; j++)
@@ -444,7 +446,19 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 							ptr4[j * 4 + 3] = byte.MaxValue;
 						}
 					}
-					else if (flag)
+					else if (isR10G10B10A2)
+					{
+						uint* src10 = (uint*)ptr3;
+						for (int j = 0; j < num3; j++)
+						{
+							uint px = src10[j];
+							ptr4[j * 4] = (byte)((px >> 22) & 0xFFu);
+							ptr4[j * 4 + 1] = (byte)((px >> 12) & 0xFFu);
+							ptr4[j * 4 + 2] = (byte)((px >> 2) & 0xFFu);
+							ptr4[j * 4 + 3] = byte.MaxValue;
+						}
+					}
+					else if (isRgba8)
 					{
 						for (int k = 0; k < num3; k++)
 						{
@@ -459,20 +473,39 @@ internal sealed class DxgiDesktopDuplicator : IDisposable
 					{
 						CopyRowOpaqueSimd((uint*)ptr3, (uint*)ptr4, num3);
 					}
-					if (num3 < width)
+					if (dstOffX > 0)
 					{
-						uint num8 = ((uint*)ptr4)[num3 - 1];
-						uint* ptr7 = (uint*)ptr4;
-						for (int m = num3; m < width; m++)
+						uint leftEdge = ((uint*)rowStart)[dstOffX];
+						uint* rowU32 = (uint*)rowStart;
+						for (int m = 0; m < dstOffX; m++)
+						{
+							rowU32[m] = leftEdge;
+						}
+					}
+					int rightStart = dstOffX + num3;
+					if (rightStart < width)
+					{
+						uint num8 = ((uint*)rowStart)[rightStart - 1];
+						uint* ptr7 = (uint*)rowStart;
+						for (int m = rightStart; m < width; m++)
 						{
 							ptr7[m] = num8;
 						}
 					}
 				}
-				if (num4 < height)
+				if (dstOffY > 0)
 				{
-					byte* source = ptr2 + (nint)(num4 - 1) * (nint)num5;
-					for (int n = num4; n < height; n++)
+					byte* topSource = ptr2 + (nint)dstOffY * (nint)num5;
+					for (int n = 0; n < dstOffY; n++)
+					{
+						Buffer.MemoryCopy(topSource, ptr2 + (nint)n * (nint)num5, num5, num5);
+					}
+				}
+				int bottomStart = dstOffY + num4;
+				if (bottomStart < height)
+				{
+					byte* source = ptr2 + (nint)(bottomStart - 1) * (nint)num5;
+					for (int n = bottomStart; n < height; n++)
 					{
 						Buffer.MemoryCopy(source, ptr2 + (nint)n * (nint)num5, num5, num5);
 					}

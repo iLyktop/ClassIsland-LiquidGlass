@@ -46,6 +46,9 @@ public static class LiquidGlassJellyAssist
         public void Detach()
         {
             Stop();
+            _scaleX = _scaleY = _targetX = _targetY = 1.0;
+            _velX = _velY = 0.0;
+            _isHovered = false;
             if (_attached && _controlRef.TryGetTarget(out Control? target))
             {
                 _attached = false;
@@ -54,6 +57,10 @@ public static class LiquidGlassJellyAssist
                 target.PointerPressed -= OnPress;
                 target.PointerReleased -= OnRelease;
                 target.DetachedFromVisualTree -= OnDetached;
+                if (_transform != null && ReferenceEquals(target.RenderTransform, _transform))
+                {
+                    target.RenderTransform = null;
+                }
             }
         }
 

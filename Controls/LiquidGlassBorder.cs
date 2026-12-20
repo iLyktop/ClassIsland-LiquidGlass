@@ -283,12 +283,13 @@ public class LiquidGlassBorder : Decorator
 						SKRect val14 = totalMatrix.MapRect(new SKRect(0f, 0f, num, num2));
 						int num11 = (int)Math.Ceiling(20f * num6);
 						int num12 = (int)Math.Ceiling(20f * num6);
-						int num13 = Math.Max(4, (int)Math.Ceiling(_winSize.Width * num6));
-						int num14 = Math.Max(4, (int)Math.Ceiling(_winSize.Height * num6));
-						int num15 = Math.Clamp((int)Math.Floor(val14.Left) - num11, 0, num13 - 2);
-						int num16 = Math.Clamp((int)Math.Floor(val14.Top) - num12, 0, num14 - 2);
-						int num17 = Math.Clamp((int)Math.Ceiling(val14.Right) + num11, num15 + 2, num13);
-						int num18 = Math.Clamp((int)Math.Ceiling(val14.Bottom) + num12, num16 + 2, num14);
+						SKRectI clipBounds = val2.SkSurface.Canvas.DeviceClipBounds;
+						int num13 = clipBounds.Width > 4 ? clipBounds.Right : Math.Max(4, (int)Math.Ceiling(_winSize.Width * num6));
+						int num14 = clipBounds.Height > 4 ? clipBounds.Bottom : Math.Max(4, (int)Math.Ceiling(_winSize.Height * num6));
+						int num15 = Math.Clamp((int)Math.Floor(val14.Left) - num11, 0, Math.Max(0, num13 - 2));
+						int num16 = Math.Clamp((int)Math.Floor(val14.Top) - num12, 0, Math.Max(0, num14 - 2));
+						int num17 = Math.Clamp((int)Math.Ceiling(val14.Right) + num11, Math.Min(num13, num15 + 2), num13);
+						int num18 = Math.Clamp((int)Math.Ceiling(val14.Bottom) + num12, Math.Min(num14, num16 + 2), num14);
 						SKRectI val15 = new SKRectI(num15, num16, num17, num18);
 						if (val15.Width > 2 && val15.Height > 2)
 						{
@@ -423,6 +424,10 @@ public class LiquidGlassBorder : Decorator
 				}
 				finally
 				{
+					if (ownedBackdropShader != null && _backdropChildren != null)
+					{
+						_backdropChildren["uBackdrop"] = null;
+					}
 					ownedBackdropShader?.Dispose();
 					if (val8 != null)
 					{

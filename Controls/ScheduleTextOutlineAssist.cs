@@ -738,6 +738,9 @@ public static class ScheduleTextOutlineAssist
             return false;
         }
 
+        private static PropertyInfo? _cachedMainWindowLineSettingsProp;
+        private static bool _mainWindowLineSettingsPropResolved;
+
         private static bool HasCustomForegroundColor(Control target, bool isComponentRoot)
         {
             try
@@ -756,8 +759,12 @@ public static class ScheduleTextOutlineAssist
                 {
                     if (current.GetType().Name == "MainWindowLine")
                     {
-                        PropertyInfo? settingsProp = current.GetType().GetProperty("Settings", BindingFlags.Public | BindingFlags.Instance);
-                        if (settingsProp?.GetValue(current) is IMainWindowCustomizableNodeSettings lineSettings
+                        if (!_mainWindowLineSettingsPropResolved)
+                        {
+                            _cachedMainWindowLineSettingsProp = current.GetType().GetProperty("Settings", BindingFlags.Public | BindingFlags.Instance);
+                            _mainWindowLineSettingsPropResolved = true;
+                        }
+                        if (_cachedMainWindowLineSettingsProp?.GetValue(current) is IMainWindowCustomizableNodeSettings lineSettings
                             && lineSettings.IsCustomForegroundColorEnabled)
                         {
                             return true;

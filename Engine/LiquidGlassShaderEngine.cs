@@ -152,7 +152,9 @@ half4 main(float2 fragCoord) {
         ? sign(q) * normalize(max(a, 0.0) + 1e-5)
         : (a.x > a.y ? float2(sign(q.x), 0.0) : float2(0.0, sign(q.y)));
 
-    float bz = clamp(max(rd * 1.15, minDim * 0.42), 11.0, minDim * 0.48);
+    float bzMax = max(1.0, minDim * 0.48);
+    float bzMin = min(11.0, bzMax);
+    float bz = clamp(max(rd * 1.15, minDim * 0.42), bzMin, bzMax);
 
     float rdOpt = min(max(rd, bz), min(h.x, h.y));
     float2 aOpt = abs(q) - h + rdOpt;
@@ -325,7 +327,9 @@ half4 main(float2 fragCoord) {
         ? sign(q) * normalize(max(a, 0.0) + 1e-5)
         : (a.x > a.y ? float2(sign(q.x), 0.0) : float2(0.0, sign(q.y)));
 
-    float bz = clamp(max(rd * 1.15, minDim * 0.42), 11.0, minDim * 0.48);
+    float bzMax = max(1.0, minDim * 0.48);
+    float bzMin = min(11.0, bzMax);
+    float bz = clamp(max(rd * 1.15, minDim * 0.42), bzMin, bzMax);
 
     float rdOpt = min(max(rd, bz), min(h.x, h.y));
     float2 aOpt = abs(q) - h + rdOpt;

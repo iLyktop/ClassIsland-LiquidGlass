@@ -120,6 +120,9 @@ public sealed class LiquidGlassHostService : IHostedService, IDisposable
     private static readonly ConditionalWeakTable<Window, object> HookedMainWindows = new();
 
     private LiquidGlassPluginTheme? _themeStyles;
+    private IDisposable? _windowOpenedSub;
+    private IDisposable? _controlLoadedSub;
+    private IDisposable? _templateAppliedSub;
     private bool _started;
 
     public LiquidGlassHostService(
@@ -174,9 +177,20 @@ public sealed class LiquidGlassHostService : IHostedService, IDisposable
         {
             _themeService.ThemeUpdated -= OnThemeUpdated;
         }
+        _windowOpenedSub?.Dispose();
+        _windowOpenedSub = null;
+        _controlLoadedSub?.Dispose();
+        _controlLoadedSub = null;
+        _templateAppliedSub?.Dispose();
+        _templateAppliedSub = null;
         if (Application.Current != null)
         {
             Application.Current.ActualThemeVariantChanged -= OnActualThemeVariantChanged;
+            if (_themeStyles != null)
+            {
+                Application.Current.Styles.Remove(_themeStyles);
+                _themeStyles = null;
+            }
         }
         AppBase.Current.AppStarted -= OnAppStarted;
         AppBase.Current.AppStopping -= OnAppStopping;
@@ -240,9 +254,9 @@ public sealed class LiquidGlassHostService : IHostedService, IDisposable
                 }
             }
 
-            Window.WindowOpenedEvent.AddClassHandler<Window>(OnAnyWindowOpened, RoutingStrategies.Bubble, true);
-            Control.LoadedEvent.AddClassHandler<Control>(OnAnyControlLoaded, RoutingStrategies.Bubble, true);
-            TemplatedControl.TemplateAppliedEvent.AddClassHandler<TemplatedControl>(OnAnyTemplateApplied, RoutingStrategies.Bubble, true);
+            _windowOpenedSub ??= Window.WindowOpenedEvent.AddClassHandler<Window>(OnAnyWindowOpened, RoutingStrategies.Bubble, true);
+            _controlLoadedSub ??= Control.LoadedEvent.AddClassHandler<Control>(OnAnyControlLoaded, RoutingStrategies.Bubble, true);
+            _templateAppliedSub ??= TemplatedControl.TemplateAppliedEvent.AddClassHandler<TemplatedControl>(OnAnyTemplateApplied, RoutingStrategies.Bubble, true);
             ScanOpenWindows();
         }
         catch

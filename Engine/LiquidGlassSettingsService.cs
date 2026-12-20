@@ -19,6 +19,8 @@ public sealed class LiquidGlassSettingsService : IDisposable
 
 	private readonly object _saveLock = new object();
 
+	private readonly object _fileWriteLock = new object();
+
 	private CancellationTokenSource? _saveCts;
 
 	public static LiquidGlassSettingsService? Instance { get; private set; }
@@ -108,15 +110,18 @@ public sealed class LiquidGlassSettingsService : IDisposable
 
 	public void SaveNow()
 	{
-		try
+		lock (_fileWriteLock)
 		{
-			string contents = JsonSerializer.Serialize(Settings, JsonOptions);
-			string text = _settingsPath + ".tmp";
-			File.WriteAllText(text, contents);
-			File.Move(text, _settingsPath, overwrite: true);
-		}
-		catch
-		{
+			try
+			{
+				string contents = JsonSerializer.Serialize(Settings, JsonOptions);
+				string text = _settingsPath + ".tmp";
+				File.WriteAllText(text, contents);
+				File.Move(text, _settingsPath, overwrite: true);
+			}
+			catch
+			{
+			}
 		}
 	}
 

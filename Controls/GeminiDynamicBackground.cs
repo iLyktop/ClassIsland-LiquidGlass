@@ -20,14 +20,7 @@ public sealed class GeminiDynamicBackground : Control
 
 		private readonly bool _isDark;
 
-		public Rect Bounds
-		{
-			[CompilerGenerated]
-			get
-			{
-				return field;
-			}
-		}
+		public Rect Bounds { get; }
 
 		public GeminiDrawOp(Rect bounds, float time, bool isDark)
 		{

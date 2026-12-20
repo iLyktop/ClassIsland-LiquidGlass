@@ -212,7 +212,7 @@ public sealed class MainWindowJellyController : IDisposable
             _physics.SetHovered(isHovered);
             if (isHovered)
             {
-                FeedGlassEnter(localX, localY);
+                FeedGlassEnter(hitTarget, localX, localY);
                 LiquidGlassClock.SubscribeFast(OnTick);
             }
             else if (!_physics.IsDragging)
@@ -222,7 +222,7 @@ public sealed class MainWindowJellyController : IDisposable
         }
         else if (isHovered || _physics.IsDragging)
         {
-            FeedGlassMove(localX, localY);
+            FeedGlassMove(hitTarget, localX, localY);
         }
 
         if (justPressed && isHovered)
@@ -236,7 +236,7 @@ public sealed class MainWindowJellyController : IDisposable
             _physics.BeginGrab(
                 (cursorX - anchorX) / Math.Max(anchorW, 1.0) * 2.0 - 1.0,
                 (cursorY - anchorY) / Math.Max(anchorH, 1.0) * 2.0 - 1.0);
-            FeedGlassPress(localX, localY);
+            FeedGlassPress(hitTarget, localX, localY);
             SetJellyVisualLock(active: true);
             LiquidGlassClock.SubscribeFast(OnTick);
         }
@@ -251,7 +251,7 @@ public sealed class MainWindowJellyController : IDisposable
         {
             _physics.EndGrab();
             FeedGlassRelease();
-            FeedGlassPress(bounds.Width * 0.5, bounds.Height * 0.5);
+            FeedGlassPress(hitTarget, bounds.Width * 0.5, bounds.Height * 0.5);
             FeedGlassRelease();
             _postReleaseKeepVisibleUntil = now + 0.95;
             LiquidGlassClock.SubscribeFast(OnTick);
@@ -273,9 +273,16 @@ public sealed class MainWindowJellyController : IDisposable
                 CollectGlassBorders();
             }
 
-            for (int i = 0; i < _glassCache.Count; i++)
+            for (int i = _glassCache.Count - 1; i >= 0; i--)
             {
-                _glassCache[i].InvalidateVisual();
+                if (_glassCache[i].IsAttachedToVisualTree())
+                {
+                    _glassCache[i].InvalidateVisual();
+                }
+                else
+                {
+                    _glassCache.RemoveAt(i);
+                }
             }
             _hostControl.InvalidateVisual();
             topLevel?.InvalidateVisual();
@@ -313,24 +320,36 @@ public sealed class MainWindowJellyController : IDisposable
         }
     }
 
-    private void FeedGlassEnter(double x, double y)
+    private static Point ToGlassLocalPoint(Control hitTarget, LiquidGlassBorder item, double x, double y)
+    {
+        Point src = new Point(x, y);
+        return hitTarget.TranslatePoint(src, item) ?? src;
+    }
+
+    private void FeedGlassEnter(Control hitTarget, double x, double y)
     {
         CollectGlassBorders();
         foreach (LiquidGlassBorder item in _glassCache)
         {
-            item.FeedPointerEnter(new Point(x, y));
+            item.FeedPointerEnter(ToGlassLocalPoint(hitTarget, item, x, y));
         }
     }
 
-    private void FeedGlassMove(double x, double y)
+    private void FeedGlassMove(Control hitTarget, double x, double y)
     {
         if (_glassCache.Count == 0)
         {
             CollectGlassBorders();
         }
-        foreach (LiquidGlassBorder item in _glassCache)
+        for (int i = _glassCache.Count - 1; i >= 0; i--)
         {
-            item.FeedPointerMove(new Point(x, y));
+            LiquidGlassBorder item = _glassCache[i];
+            if (!item.IsAttachedToVisualTree())
+            {
+                _glassCache.RemoveAt(i);
+                continue;
+            }
+            item.FeedPointerMove(ToGlassLocalPoint(hitTarget, item, x, y));
         }
     }
 
@@ -338,16 +357,19 @@ public sealed class MainWindowJellyController : IDisposable
     {
         foreach (LiquidGlassBorder item in _glassCache)
         {
-            item.FeedPointerExit();
+            if (item.IsAttachedToVisualTree())
+            {
+                item.FeedPointerExit();
+            }
         }
     }
 
-    private void FeedGlassPress(double x, double y)
+    private void FeedGlassPress(Control hitTarget, double x, double y)
     {
         CollectGlassBorders();
         foreach (LiquidGlassBorder item in _glassCache)
         {
-            item.FeedPointerPress(new Point(x, y));
+            item.FeedPointerPress(ToGlassLocalPoint(hitTarget, item, x, y));
         }
     }
 

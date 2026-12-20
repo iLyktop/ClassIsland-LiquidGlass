@@ -4,7 +4,7 @@ description: 仿 iOS 液态玻璃效果，实时折射岛下的元素，下拉�
 entranceAssembly: "ClassIsland.LiquidGlassPlugin.dll"
 url: https://github.com/iLyktop/ClassIsland-LiquidGlass
 apiVersion: 2.0.0.0
-version: 2.3.3.0
+version: 2.3.3.1
 author: iLyktop
 icon: icon.png
 readme: README.md

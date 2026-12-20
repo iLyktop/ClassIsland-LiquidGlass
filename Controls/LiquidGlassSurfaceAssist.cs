@@ -17,6 +17,8 @@ public static class LiquidGlassSurfaceAssist
     {
         private readonly WeakReference<Border> _borderRef;
         private LiquidGlassBorder? _glass;
+        private Panel? _wrapperPanel;
+        private Control? _wrappedChild;
         private bool _attached;
         private bool _injected;
         private bool _injectQueued;
@@ -63,6 +65,44 @@ public static class LiquidGlassSurfaceAssist
                 target.RemoveHandler(InputElement.PointerExitedEvent, OnPointerExited);
                 target.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
                 target.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
+
+                try
+                {
+                    if (_glass != null)
+                    {
+                        if (ReferenceEquals(target.Child, _glass))
+                        {
+                            target.Child = null;
+                        }
+                        else if (_wrapperPanel != null && ReferenceEquals(target.Child, _wrapperPanel))
+                        {
+                            _wrapperPanel.Children.Remove(_glass);
+                            if (_wrappedChild != null)
+                            {
+                                _wrapperPanel.Children.Remove(_wrappedChild);
+                                target.Child = _wrappedChild;
+                            }
+                            else
+                            {
+                                target.Child = null;
+                            }
+                        }
+                        else if (_glass.Parent is Panel parentPanel)
+                        {
+                            parentPanel.Children.Remove(_glass);
+                        }
+                    }
+                    target.ClearValue(Border.BackgroundProperty);
+                    target.ClearValue(Border.BorderBrushProperty);
+                    target.ClearValue(Border.BoxShadowProperty);
+                }
+                catch
+                {
+                }
+                _glass = null;
+                _wrapperPanel = null;
+                _wrappedChild = null;
+                _injected = false;
             }
         }
 
@@ -201,6 +241,8 @@ public static class LiquidGlassSurfaceAssist
                     wrapper.Children.Add(glass);
                     wrapper.Children.Add(child);
                     border.Child = wrapper;
+                    _wrapperPanel = wrapper;
+                    _wrappedChild = child;
                 }
 
                 border.Background = Brushes.Transparent;

@@ -33,7 +33,7 @@ public class Plugin : PluginBase
                 Id = "classisland.liquid-glass.theme",
                 Name = "Liquid Glass 液态玻璃",
                 Description = "仿 iOS 液态玻璃效果，实时折射岛下的元素，下拉灵动岛会有 Q 弹效果。",
-                Version = "2.3.3.0",
+                Version = "2.3.3.1",
                 Author = "iLyktop",
                 Url = "https://github.com/iLyktop/ClassIsland-LiquidGlass",
                 Banner = "avares://ClassIsland.LiquidGlassPlugin/Assets/banner.png",

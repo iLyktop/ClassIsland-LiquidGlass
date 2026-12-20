@@ -8,9 +8,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
-    <Version>2.3.3.0</Version>
-    <AssemblyVersion>2.3.3.0</AssemblyVersion>
-    <FileVersion>2.3.3.0</FileVersion>
+    <Version>2.3.3.1</Version>
+    <AssemblyVersion>2.3.3.1</AssemblyVersion>
+    <FileVersion>2.3.3.1</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
 
@@ -19,17 +19,24 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ClassIsland\ClassIsland.Core\ClassIsland.Core.csproj">
+    <ProjectReference Include="..\ClassIsland\ClassIsland.Core\ClassIsland.Core.csproj" Condition="Exists('..\ClassIsland\ClassIsland.Core\ClassIsland.Core.csproj')">
       <Private>false</Private>
       <ExcludeAssets>runtime</ExcludeAssets>
     </ProjectReference>
+    <PackageReference Include="ClassIsland.Core" Version="2.0.4" Condition="!Exists('..\ClassIsland\ClassIsland.Core\ClassIsland.Core.csproj')">
+      <PrivateAssets>all</PrivateAssets>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
     <PackageReference Include="Avalonia" Version="11.3.17">
+      <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
     <PackageReference Include="Avalonia.Skia" Version="11.3.17">
+      <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
     <PackageReference Include="SkiaSharp" Version="2.88.9">
+      <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
   </ItemGroup>

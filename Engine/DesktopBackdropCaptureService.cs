@@ -147,6 +147,8 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 	[ThreadStatic]
 	private static int _rtH;
 
+	private int _cachedScreenX;
+	private int _cachedScreenY;
 	private int _cachedScreenW;
 	private int _cachedScreenH;
 	private long _lastScreenMetricsTicks;
@@ -174,6 +176,14 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 
 	private const int SM_CYSCREEN = 1;
 
+	private const int SM_XVIRTUALSCREEN = 76;
+
+	private const int SM_YVIRTUALSCREEN = 77;
+
+	private const int SM_CXVIRTUALSCREEN = 78;
+
+	private const int SM_CYVIRTUALSCREEN = 79;
+
 	private const uint SRCCOPY = 13369376u;
 
 	private const uint WDA_NONE = 0u;
@@ -192,16 +202,33 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 	{
 	}
 
-	private void GetCachedScreenSize(long nowTicks, out int screenW, out int screenH)
+	private void GetCachedVirtualScreenBounds(long nowTicks, out int screenX, out int screenY, out int screenW, out int screenH)
 	{
 		if (_cachedScreenW > 0 && _cachedScreenH > 0 && (nowTicks - _lastScreenMetricsTicks) < Stopwatch.Frequency * 2)
 		{
+			screenX = _cachedScreenX;
+			screenY = _cachedScreenY;
 			screenW = _cachedScreenW;
 			screenH = _cachedScreenH;
 			return;
 		}
-		screenW = Math.Max(640, GetSystemMetrics(SM_CXSCREEN));
-		screenH = Math.Max(480, GetSystemMetrics(SM_CYSCREEN));
+		int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+		int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+		int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+		int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+		if (vw <= 0 || vh <= 0)
+		{
+			vx = 0;
+			vy = 0;
+			vw = Math.Max(640, GetSystemMetrics(SM_CXSCREEN));
+			vh = Math.Max(480, GetSystemMetrics(SM_CYSCREEN));
+		}
+		screenX = vx;
+		screenY = vy;
+		screenW = Math.Max(640, vw);
+		screenH = Math.Max(480, vh);
+		_cachedScreenX = screenX;
+		_cachedScreenY = screenY;
 		_cachedScreenW = screenW;
 		_cachedScreenH = screenH;
 		_lastScreenMetricsTicks = nowTicks;
@@ -245,7 +272,9 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 			return null;
 		}
 		long timestamp = Stopwatch.GetTimestamp();
-		GetCachedScreenSize(timestamp, out int num, out int num2);
+		GetCachedVirtualScreenBounds(timestamp, out int vLeft, out int vTop, out int vW, out int vH);
+		int vRight = vLeft + vW;
+		int vBottom = vTop + vH;
 		int unionMinX;
 		int unionMinY;
 		int unionMaxX;
@@ -272,17 +301,21 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 			unionMaxX = _unionMaxX;
 			unionMaxY = _unionMaxY;
 		}
-		int num3 = Math.Clamp(unionMinX - 48 >> 6 << 6, 0, Math.Max(0, num - 64));
-		int reqW = Math.Clamp(Math.Clamp(unionMaxX + 48 + 63 >> 6 << 6, num3 + 64, num) - num3, 64, 3840);
-		int num4 = Math.Clamp(unionMinY - 32 >> 5 << 5, 0, Math.Max(0, num2 - 64));
-		int reqH = Math.Clamp(Math.Clamp(unionMaxY + 32 + 31 >> 5 << 5, num4 + 64, num2) - num4, 64, 1080);
+		int num3 = Math.Clamp((unionMinX - 48) >> 6 << 6, vLeft, Math.Max(vLeft, vRight - 64));
+		int reqW = Math.Clamp(Math.Clamp((unionMaxX + 48 + 63) >> 6 << 6, num3 + 64, vRight) - num3, 64, 3840);
+		int num4 = Math.Clamp((unionMinY - 32) >> 5 << 5, vTop, Math.Max(vTop, vBottom - 64));
+		int reqH = Math.Clamp(Math.Clamp((unionMaxY + 32 + 31) >> 5 << 5, num4 + 64, vBottom) - num4, 64, 1080);
 		UpdateRequestAndStartWorker(excludeHwnd, num3, num4, reqW, reqH);
-		byte[]? array = null;
 		int num5 = 0;
 		int num6 = 0;
 		int num7 = 0;
 		int num8 = 0;
 		long rtVersion = 0L;
+		int num9 = _rtSlot ^ 1;
+		ref SKBitmap? reference = ref (num9 == 0 ? ref _rtBitmap0 : ref _rtBitmap1);
+		ref SKImage? reference2 = ref (num9 == 0 ? ref _rtImage0 : ref _rtImage1);
+		ref SKShader? shaderRef = ref (num9 == 0 ? ref _rtShader0 : ref _rtShader1);
+		nint copiedPixels = IntPtr.Zero;
 		lock (_frameLock)
 		{
 			if (_publishedPixels != null && _pubW > 0 && _pubH > 0)
@@ -295,51 +328,47 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 					imgOriginY = _rtOriginY;
 					return val;
 				}
-				array = _publishedPixels;
 				num5 = _pubX;
 				num6 = _pubY;
 				num7 = _pubW;
 				num8 = _pubH;
 				rtVersion = _publishedVersion;
+				if (reference == null || reference.Width != num7 || reference.Height != num8)
+				{
+					shaderRef?.Dispose();
+					shaderRef = null;
+					reference2?.Dispose();
+					reference2 = null;
+					reference?.Dispose();
+					reference = new SKBitmap(new SKImageInfo(num7, num8, SKColorType.Bgra8888, SKAlphaType.Premul));
+				}
+				nint pixels = reference.GetPixels();
+				int num10 = num7 * num8 * 4;
+				if (pixels != IntPtr.Zero && _publishedPixels.Length >= num10)
+				{
+					fixed (byte* srcPtr = _publishedPixels)
+					{
+						Buffer.MemoryCopy(srcPtr, (void*)pixels, num10, num10);
+					}
+					copiedPixels = pixels;
+				}
 			}
 		}
-		if (array != null && num7 > 0 && num8 > 0)
+		if (copiedPixels != IntPtr.Zero && reference != null && num7 > 0 && num8 > 0)
 		{
-			int num9 = _rtSlot ^ 1;
-			ref SKBitmap? reference = ref (num9 == 0 ? ref _rtBitmap0 : ref _rtBitmap1);
-			ref SKImage? reference2 = ref (num9 == 0 ? ref _rtImage0 : ref _rtImage1);
-			ref SKShader? shaderRef = ref (num9 == 0 ? ref _rtShader0 : ref _rtShader1);
-			if (reference == null || reference.Width != num7 || reference.Height != num8)
-			{
-				shaderRef?.Dispose();
-				shaderRef = null;
-				reference2?.Dispose();
-				reference2 = null;
-				reference?.Dispose();
-				reference = new SKBitmap(new SKImageInfo(num7, num8, SKColorType.Bgra8888, SKAlphaType.Premul));
-			}
-			nint pixels = reference.GetPixels();
-			int num10 = num7 * num8 * 4;
-			if (pixels != IntPtr.Zero && array.Length >= num10)
-			{
-				fixed (byte* srcPtr = array)
-				{
-					Buffer.MemoryCopy(srcPtr, (void*)pixels, num10, num10);
-				}
-				shaderRef?.Dispose();
-				shaderRef = null;
-				reference2?.Dispose();
-				reference2 = SKImage.FromPixels(reference.Info, pixels, reference.RowBytes);
-				_rtSlot = num9;
-				_rtVersion = rtVersion;
-				_rtOriginX = num5;
-				_rtOriginY = num6;
-				_rtW = num7;
-				_rtH = num8;
-				imgOriginX = num5;
-				imgOriginY = num6;
-				return reference;
-			}
+			shaderRef?.Dispose();
+			shaderRef = null;
+			reference2?.Dispose();
+			reference2 = SKImage.FromPixels(reference.Info, copiedPixels, reference.RowBytes);
+			_rtSlot = num9;
+			_rtVersion = rtVersion;
+			_rtOriginX = num5;
+			_rtOriginY = num6;
+			_rtW = num7;
+			_rtH = num8;
+			imgOriginX = num5;
+			imgOriginY = num6;
+			return reference;
 		}
 		SKBitmap? val3 = ((_rtSlot == 0) ? _rtBitmap0 : _rtBitmap1);
 		SKImage? val4 = ((_rtSlot == 0) ? _rtImage0 : _rtImage1);
@@ -537,6 +566,7 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 				int reqY;
 				int reqW;
 				int reqH;
+				bool shouldSleep;
 				lock (_reqLock)
 				{
 					num8 = (Stopwatch.GetTimestamp() - _lastRequestTicks) * 1000 / frequency;
@@ -545,11 +575,15 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 					reqY = _reqY;
 					reqW = _reqW;
 					reqH = _reqH;
+					shouldSleep = _pausedForEditMode || num8 > 450 || reqW <= 0 || reqH <= 0;
+					if (shouldSleep)
+					{
+						_wakeEvent.Reset();
+					}
 				}
-				if (_pausedForEditMode || num8 > 450 || reqW <= 0 || reqH <= 0)
+				if (shouldSleep)
 				{
 					MeasuredCaptureFps = 0.0;
-					_wakeEvent.Reset();
 					_wakeEvent.Wait(500);
 					num7 = Stopwatch.GetTimestamp();
 					num6 = 0;
@@ -719,11 +753,16 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 		finally
 		{
 			ReleaseBitBltCache();
-			if (_affinityHwnd != IntPtr.Zero && _affinityApplied)
+			nint affinityHwnd = _affinityHwnd;
+			if (affinityHwnd != IntPtr.Zero && _affinityApplied)
 			{
+				_affinityApplied = false;
 				try
 				{
-					SetWindowDisplayAffinity(_affinityHwnd, 0u);
+					if (IsWindow(affinityHwnd))
+					{
+						SetWindowDisplayAffinity(affinityHwnd, 0u);
+					}
 				}
 				catch
 				{
@@ -1101,6 +1140,21 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 	{
 		_disposed = true;
 		_wakeEvent.Set();
+		Thread? worker;
+		lock (_reqLock)
+		{
+			worker = _workerThread;
+		}
+		if (worker != null && worker != Thread.CurrentThread && worker.IsAlive)
+		{
+			try
+			{
+				worker.Join(400);
+			}
+			catch
+			{
+			}
+		}
 		lock (_wallpaperLock)
 		{
 			SKBitmap? wallpaperBitmap = _wallpaperBitmap;

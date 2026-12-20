@@ -29,7 +29,9 @@ internal static class LiquidGlassSoftwareFallback
 			float minDim = MathF.Min(width, height);
 			float rd = Math.Clamp(radius, 1f, MathF.Min(hw, hh));
 			float dpr = MathF.Max(1f, dpi);
-			float bz = Math.Clamp(MathF.Max(rd * 1.15f, minDim * 0.42f), 11f, minDim * 0.48f);
+			float bzMax = MathF.Max(1f, minDim * 0.48f);
+			float bzMin = MathF.Min(11f, bzMax);
+			float bz = Math.Clamp(MathF.Max(rd * 1.15f, minDim * 0.42f), bzMin, bzMax);
 			float sBoost = Math.Clamp(sideBoost, 0.5f, 2f);
 			float t = Math.Clamp(edgeStart, 0f, 1f);
 			float maxInwardCap = Lerp(minDim * 0.82f, bz * 0.62f, t);
@@ -166,8 +168,10 @@ internal static class LiquidGlassSoftwareFallback
 
 	private unsafe static (float r, float g, float b) SampleBgra(byte* basePtr, int w, int h, int stride, SKPoint tl, SKPoint ax, SKPoint ay, float cx, float cy)
 	{
-		float num = Math.Clamp(tl.X + cx * ax.X + cy * ay.X, 0.5f, (float)w - 1.001f);
-		float num2 = Math.Clamp(tl.Y + cx * ax.Y + cy * ay.Y, 0.5f, (float)h - 1.001f);
+		float maxX = MathF.Max(0.5f, (float)w - 1.001f);
+		float maxY = MathF.Max(0.5f, (float)h - 1.001f);
+		float num = Math.Clamp(tl.X + cx * ax.X + cy * ay.X, 0f, maxX);
+		float num2 = Math.Clamp(tl.Y + cx * ax.Y + cy * ay.Y, 0f, maxY);
 		int num3 = (int)num;
 		int num4 = (int)num2;
 		int num5 = Math.Min(num3 + 1, w - 1);
