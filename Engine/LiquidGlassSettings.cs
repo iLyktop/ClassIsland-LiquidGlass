@@ -29,7 +29,7 @@ public partial class LiquidGlassSettings : ObservableObject
     private bool _enableGeminiBackground = true;
 
     [ObservableProperty]
-    private ScheduleTextColorMode _textColorMode = ScheduleTextColorMode.Adaptive;
+    private ScheduleTextColorMode _textColorMode = ScheduleTextColorMode.AdaptiveWithOutline;
 
     [ObservableProperty]
     private bool _enableScheduleTextOutline = true;

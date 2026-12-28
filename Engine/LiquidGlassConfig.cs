@@ -24,7 +24,7 @@ public static class LiquidGlassConfig
 
 	private static bool _enableGeminiBackground = true;
 
-	private static ScheduleTextColorMode _textColorMode = ScheduleTextColorMode.Adaptive;
+	private static ScheduleTextColorMode _textColorMode = ScheduleTextColorMode.AdaptiveWithOutline;
 
 	private static bool _enableDxgiHardwareCapture = true;
 

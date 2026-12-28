@@ -4,5 +4,6 @@ public enum ScheduleTextColorMode
 {
 	Adaptive,
 	BlackWithWhiteOutline,
-	FollowTheme
+	FollowTheme,
+	AdaptiveWithOutline
 }

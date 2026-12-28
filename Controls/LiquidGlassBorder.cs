@@ -1076,7 +1076,7 @@ public class LiquidGlassBorder : Decorator
 				IPlatformHandle val8 = topLevel.TryGetPlatformHandle();
 				hwnd = ((val8 != null) ? val8.Handle : IntPtr.Zero);
 				winScreenOrigin = VisualExtensions.PointToScreen((Visual)(object)topLevel, new Point(0.0, 0.0));
-				if (LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.Adaptive)
+				if (LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.Adaptive || LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.AdaptiveWithOutline)
 				{
 					if (_lastAdaptiveLuminanceSampleTime < 0.0 || elapsed - _lastAdaptiveLuminanceSampleTime >= 0.1)
 					{

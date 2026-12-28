@@ -21,6 +21,9 @@ public static class ScheduleTextOutlineAssist
     private static readonly AttachedProperty<bool> IsManagedForegroundProperty =
         AvaloniaProperty.RegisterAttached<StyledElement, bool>("IsManagedForeground", typeof(ScheduleTextOutlineAssist));
 
+    private static readonly AttachedProperty<bool> IsManagedEffectProperty =
+        AvaloniaProperty.RegisterAttached<StyledElement, bool>("IsManagedEffect", typeof(ScheduleTextOutlineAssist));
+
     private sealed class AdaptiveTextHost
     {
         private readonly WeakReference<Control> _controlRef;
@@ -38,6 +41,7 @@ public static class ScheduleTextOutlineAssist
         private bool _overlayWasVisible;
         private bool _overlayContentHooked;
         private IBrush? _appliedPrimaryBrush;
+        private Color? _appliedOutlineColor;
 
         public AdaptiveTextHost(Control control, bool isComponentRoot, bool isOverlayRoot = false)
         {
@@ -236,6 +240,7 @@ public static class ScheduleTextOutlineAssist
                 else
                 {
                     SyncDescendantInlineForegrounds(target, _appliedPrimaryBrush);
+                    SyncDescendantOutlineEffects(target, _appliedOutlineColor, _isComponentRoot, _isOverlayRoot);
                     InvalidateDescendantVisuals(target);
                 }
             }
@@ -342,7 +347,8 @@ public static class ScheduleTextOutlineAssist
                 return;
             }
 
-            if (LiquidGlassConfig.TextColorMode != ScheduleTextColorMode.Adaptive)
+            bool isAdaptiveOutline = LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.AdaptiveWithOutline;
+            if (!isAdaptiveOutline && LiquidGlassConfig.TextColorMode != ScheduleTextColorMode.Adaptive)
             {
                 return;
             }
@@ -384,16 +390,27 @@ public static class ScheduleTextOutlineAssist
 
                 if (!_isComponentRoot && !_isOverlayRoot && sampled)
                 {
-                    LastAdaptiveStateSummary = isDark
-                        ? $"深色背景 → 亮白字 (亮度 {luminance:F2})"
-                        : $"浅色背景 → 深黑字 (亮度 {luminance:F2})";
+                    LastAdaptiveStateSummary = isAdaptiveOutline
+                        ? (isDark
+                            ? $"深色背景 → 白字包黑边 (亮度 {luminance:F2})"
+                            : $"浅色背景 → 黑字包白边 (亮度 {luminance:F2})")
+                        : (isDark
+                            ? $"深色背景 → 亮白字 (亮度 {luminance:F2})"
+                            : $"浅色背景 → 深黑字 (亮度 {luminance:F2})");
                 }
 
                 if (!_hasAppliedAdaptiveState || isDark != _currentIsDarkBackdrop || NeedsReapply(target))
                 {
                     _currentIsDarkBackdrop = isDark;
                     _hasAppliedAdaptiveState = true;
-                    ApplyAdaptiveStyle(target, isDark);
+                    if (isAdaptiveOutline)
+                    {
+                        ApplyAdaptiveWithOutlineStyle(target, isDark);
+                    }
+                    else
+                    {
+                        ApplyAdaptiveStyle(target, isDark);
+                    }
                 }
             }
             catch
@@ -449,7 +466,9 @@ public static class ScheduleTextOutlineAssist
             switch (LiquidGlassConfig.TextColorMode)
             {
                 case ScheduleTextColorMode.Adaptive:
+                case ScheduleTextColorMode.AdaptiveWithOutline:
                 {
+                    bool isAdaptiveOutline = LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.AdaptiveWithOutline;
                     float lum = DesktopBackdropCaptureService.Instance.LastMeasuredLuminance;
                     if (target.Bounds.Width >= 8.0 && target.Bounds.Height >= 8.0)
                     {
@@ -473,12 +492,23 @@ public static class ScheduleTextOutlineAssist
                         _hasAppliedAdaptiveState = true;
                         if (!_isComponentRoot && !_isOverlayRoot)
                         {
-                            LastAdaptiveStateSummary = _currentIsDarkBackdrop
-                                ? $"深色背景 → 亮白字 (亮度 {lum:F2})"
-                                : $"浅色背景 → 深黑字 (亮度 {lum:F2})";
+                            LastAdaptiveStateSummary = isAdaptiveOutline
+                                ? (_currentIsDarkBackdrop
+                                    ? $"深色背景 → 白字包黑边 (亮度 {lum:F2})"
+                                    : $"浅色背景 → 黑字包白边 (亮度 {lum:F2})")
+                                : (_currentIsDarkBackdrop
+                                    ? $"深色背景 → 亮白字 (亮度 {lum:F2})"
+                                    : $"浅色背景 → 深黑字 (亮度 {lum:F2})");
                         }
                     }
-                    ApplyAdaptiveStyle(target, _currentIsDarkBackdrop);
+                    if (isAdaptiveOutline)
+                    {
+                        ApplyAdaptiveWithOutlineStyle(target, _currentIsDarkBackdrop);
+                    }
+                    else
+                    {
+                        ApplyAdaptiveStyle(target, _currentIsDarkBackdrop);
+                    }
                     break;
                 }
                 case ScheduleTextColorMode.BlackWithWhiteOutline:
@@ -509,7 +539,9 @@ public static class ScheduleTextOutlineAssist
             SolidColorBrush secondary = isDarkBackdrop ? CrispWhiteSecondaryBrush : CrispBlackSecondaryBrush;
             SetBrushes(target, primary, secondary);
             _appliedPrimaryBrush = primary;
+            _appliedOutlineColor = null;
             _overridesApplied = true;
+            ClearDescendantManagedEffects(target);
             if (_isComponentRoot || _isOverlayRoot)
             {
                 target.Effect = null;
@@ -538,27 +570,35 @@ public static class ScheduleTextOutlineAssist
             InvalidateDescendantVisuals(target);
         }
 
+        private void ApplyAdaptiveWithOutlineStyle(Control target, bool isDarkBackdrop)
+        {
+            SolidColorBrush primary = isDarkBackdrop ? CrispWhiteBrush : CrispBlackBrush;
+            Color outlineColor = isDarkBackdrop ? Colors.Black : Colors.White;
+            ApplyCrispOutlineStyle(target, primary, outlineColor);
+        }
+
         private void ApplyClassicBlackWithWhiteOutline(Control target)
         {
-            SetBrushes(target, CrispBlackBrush, CrispBlackBrush);
-            _appliedPrimaryBrush = CrispBlackBrush;
+            ApplyCrispOutlineStyle(target, CrispBlackBrush, Colors.White);
+        }
+
+        private void ApplyCrispOutlineStyle(Control target, SolidColorBrush primary, Color outlineColor)
+        {
+            SetBrushes(target, primary, primary);
+            _appliedPrimaryBrush = primary;
+            _appliedOutlineColor = outlineColor;
             _overridesApplied = true;
-            if (_isComponentRoot || _isOverlayRoot)
+            bool isSeparated = MainWindowStylesAssist.GetIsIslandSeperated(target);
+            if (_isComponentRoot || _isOverlayRoot || isSeparated)
             {
                 target.Effect = null;
             }
             else
             {
-                target.Effect = new DropShadowEffect
-                {
-                    Color = Colors.White,
-                    OffsetX = 0.0,
-                    OffsetY = 0.0,
-                    BlurRadius = 2.6,
-                    Opacity = 1.0
-                };
+                SetOutlineEffectIfNeeded(target, outlineColor, 2.0);
             }
-            SyncDescendantInlineForegrounds(target, CrispBlackBrush);
+            SyncDescendantInlineForegrounds(target, primary);
+            SyncDescendantOutlineEffects(target, outlineColor, _isComponentRoot, _isOverlayRoot);
             InvalidateDescendantVisuals(target);
         }
 
@@ -594,6 +634,7 @@ public static class ScheduleTextOutlineAssist
             {
                 _overridesApplied = false;
                 _appliedPrimaryBrush = null;
+                _appliedOutlineColor = null;
                 if (target is TemplatedControl templated)
                 {
                     templated.ClearValue(TemplatedControl.ForegroundProperty);
@@ -609,6 +650,7 @@ public static class ScheduleTextOutlineAssist
                 }
                 target.Effect = null;
                 ClearDescendantManagedInlineForegrounds(target);
+                ClearDescendantManagedEffects(target);
             }
             finally
             {
@@ -722,6 +764,111 @@ public static class ScheduleTextOutlineAssist
                 cur = cur.GetVisualParent();
             }
             return false;
+        }
+
+        private static void SetOutlineEffectIfNeeded(Visual visual, Color outlineColor, double blurRadius)
+        {
+            if (visual.Effect is DropShadowEffect existing
+                && existing.Color == outlineColor
+                && Math.Abs(existing.BlurRadius - blurRadius) < 0.01
+                && existing.OffsetX == 0.0
+                && existing.OffsetY == 0.0
+                && existing.Opacity >= 0.99)
+            {
+                return;
+            }
+
+            visual.Effect = new DropShadowEffect
+            {
+                Color = outlineColor,
+                OffsetX = 0.0,
+                OffsetY = 0.0,
+                BlurRadius = blurRadius,
+                Opacity = 1.0
+            };
+        }
+
+        private static void SyncDescendantOutlineEffects(Control target, Color? outlineColor, bool isComponentRoot, bool isOverlayRoot)
+        {
+            if (!outlineColor.HasValue)
+            {
+                ClearDescendantManagedEffects(target);
+                return;
+            }
+
+            try
+            {
+                Color color = outlineColor.Value;
+                bool targetIsMergedRoot = target is not ComponentPresenter;
+                bool isSeparated = MainWindowStylesAssist.GetIsIslandSeperated(target);
+                bool appliedContentPresenterPass = false;
+
+                foreach (Visual descendant in target.GetVisualDescendants())
+                {
+                    if (targetIsMergedRoot && isSeparated && HasAncestorComponentPresenter(descendant, target))
+                    {
+                        continue;
+                    }
+
+                    if (HasCustomForegroundAncestor(descendant, target))
+                    {
+                        continue;
+                    }
+
+                    if (descendant is TextBlock tb)
+                    {
+                        if (tb.Effect == null || tb.GetValue(IsManagedEffectProperty))
+                        {
+                            tb.SetValue(IsManagedEffectProperty, true);
+                            SetOutlineEffectIfNeeded(tb, color, 1.6);
+                        }
+                        continue;
+                    }
+
+                    if (descendant is ClassIsland.Core.Abstractions.Controls.ComponentBase cb)
+                    {
+                        if (cb.Effect == null || cb.GetValue(IsManagedEffectProperty))
+                        {
+                            cb.SetValue(IsManagedEffectProperty, true);
+                            SetOutlineEffectIfNeeded(cb, color, 1.8);
+                        }
+                        continue;
+                    }
+
+                    if ((isComponentRoot || isOverlayRoot)
+                        && !appliedContentPresenterPass
+                        && descendant is Avalonia.Controls.Presenters.ContentPresenter cp)
+                    {
+                        appliedContentPresenterPass = true;
+                        if (cp.Effect == null || cp.GetValue(IsManagedEffectProperty))
+                        {
+                            cp.SetValue(IsManagedEffectProperty, true);
+                            SetOutlineEffectIfNeeded(cp, color, 2.0);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static void ClearDescendantManagedEffects(Control target)
+        {
+            try
+            {
+                foreach (Visual descendant in target.GetVisualDescendants())
+                {
+                    if (descendant is StyledElement se && se.GetValue(IsManagedEffectProperty))
+                    {
+                        descendant.ClearValue(Visual.EffectProperty);
+                        se.ClearValue(IsManagedEffectProperty);
+                    }
+                }
+            }
+            catch
+            {
+            }
         }
 
         private static bool HasCustomForegroundAncestor(Visual leaf, Visual stopAt)

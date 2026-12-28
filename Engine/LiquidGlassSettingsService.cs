@@ -53,7 +53,7 @@ public sealed class LiquidGlassSettingsService : IDisposable
 				{
 					if (!text.Contains("\"TextColorMode\"", StringComparison.OrdinalIgnoreCase))
 					{
-						liquidGlassSettings.TextColorMode = ScheduleTextColorMode.Adaptive;
+						liquidGlassSettings.TextColorMode = ScheduleTextColorMode.AdaptiveWithOutline;
 					}
 					return liquidGlassSettings;
 				}

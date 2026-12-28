@@ -83,9 +83,10 @@ public partial class LiquidGlassSettingsPage : SettingsPageBase
         LiquidGlassSettings settings = _settingsService.Settings;
         ComboTextColorMode.SelectedIndex = settings.TextColorMode switch
         {
-            ScheduleTextColorMode.Adaptive => 0,
-            ScheduleTextColorMode.BlackWithWhiteOutline => 1,
-            ScheduleTextColorMode.FollowTheme => 2,
+            ScheduleTextColorMode.AdaptiveWithOutline => 0,
+            ScheduleTextColorMode.Adaptive => 1,
+            ScheduleTextColorMode.BlackWithWhiteOutline => 2,
+            ScheduleTextColorMode.FollowTheme => 3,
             _ => 0
         };
         SliderEdgeSensitivity.Value = settings.EdgeRefractionSensitivity;
@@ -111,10 +112,11 @@ public partial class LiquidGlassSettingsPage : SettingsPageBase
         {
             _settingsService.Settings.TextColorMode = ComboTextColorMode.SelectedIndex switch
             {
-                0 => ScheduleTextColorMode.Adaptive,
-                1 => ScheduleTextColorMode.BlackWithWhiteOutline,
-                2 => ScheduleTextColorMode.FollowTheme,
-                _ => ScheduleTextColorMode.Adaptive
+                0 => ScheduleTextColorMode.AdaptiveWithOutline,
+                1 => ScheduleTextColorMode.Adaptive,
+                2 => ScheduleTextColorMode.BlackWithWhiteOutline,
+                3 => ScheduleTextColorMode.FollowTheme,
+                _ => ScheduleTextColorMode.AdaptiveWithOutline
             };
             UpdateDiagnostics();
         }

@@ -24,12 +24,13 @@
 
             <ui:SettingsExpander IconSource="{ci:FluentIconSource &#xe8c1;}"
                                  Header="课表文字颜色模式"
-                                 Description="推荐「智能自适应下方背景」：实时采样课表岛正下方画面亮度，深色/纯黑背景自动切纯白锐利字，浅色/纯白背景自动切深黑字。">
+                                 Description="默认「自适应描边」：实时采样课表岛正下方画面亮度，深色背景自动白字包黑边、浅色背景自动黑字包白边，在对比度不明显的壁纸上也能清晰可读。">
                 <ui:SettingsExpander.Footer>
                     <ComboBox x:Name="ComboTextColorMode"
-                              Width="220"
+                              Width="250"
                               SelectionChanged="ComboTextColorMode_OnSelectionChanged">
-                        <ComboBoxItem Content="智能自适应下方背景（推荐）" />
+                        <ComboBoxItem Content="自适应黑字白边 / 白字黑边（推荐）" />
+                        <ComboBoxItem Content="智能自适应下方背景（无描边）" />
                         <ComboBoxItem Content="高对比黑字白边" />
                         <ComboBoxItem Content="跟随系统主题" />
                     </ComboBox>
