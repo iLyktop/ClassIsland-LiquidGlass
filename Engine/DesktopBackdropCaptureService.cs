@@ -356,6 +356,21 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 		ref SKImage? reference2 = ref (num9 == 0 ? ref _rtImage0 : ref _rtImage1);
 		ref SKShader? shaderRef = ref (num9 == 0 ? ref _rtShader0 : ref _rtShader1);
 		nint copiedPixels = IntPtr.Zero;
+		long observedVer = Interlocked.Read(ref _publishedVersion);
+		if (observedVer > 0 && _rtVersion == observedVer)
+		{
+			int slot = _rtSlot;
+			SKBitmap? cachedBmp = ((slot == 0) ? _rtBitmap0 : _rtBitmap1);
+			SKImage? cachedImg = ((slot == 0) ? _rtImage0 : _rtImage1);
+			if (cachedBmp != null && cachedImg != null
+				&& _rtW == cachedBmp.Width && _rtH == cachedBmp.Height
+				&& Interlocked.Read(ref _publishedVersion) == observedVer)
+			{
+				imgOriginX = _rtOriginX;
+				imgOriginY = _rtOriginY;
+				return cachedBmp;
+			}
+		}
 		lock (_frameLock)
 		{
 			if (_publishedPixels != null && _pubW > 0 && _pubH > 0)

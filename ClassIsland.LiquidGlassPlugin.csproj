@@ -8,9 +8,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
-    <Version>2.3.3.4</Version>
-    <AssemblyVersion>2.3.3.4</AssemblyVersion>
-    <FileVersion>2.3.3.4</FileVersion>
+    <Version>2.3.3.5</Version>
+    <AssemblyVersion>2.3.3.5</AssemblyVersion>
+    <FileVersion>2.3.3.5</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
 

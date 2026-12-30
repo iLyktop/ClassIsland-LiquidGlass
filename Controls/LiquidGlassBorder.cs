@@ -561,6 +561,14 @@ public class LiquidGlassBorder : Decorator
 
 	private long _lastLuminanceBackdropVersion = -1L;
 
+	private bool _lastRenderedIsDark;
+
+	private double _lastRenderedWidth;
+
+	private double _lastRenderedHeight;
+
+	private WeakReference<TopLevel>? _cachedTopLevel;
+
 	private bool _hasAdaptiveSample;
 
 	private bool _wasInEditMode;
@@ -700,7 +708,9 @@ public class LiquidGlassBorder : Decorator
 	protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
 	{
 		base.OnAttachedToVisualTree(e);
-		LiquidGlassClock.AttachTopLevel(TopLevel.GetTopLevel((Visual)(object)this));
+		TopLevel? topLevel = TopLevel.GetTopLevel((Visual)(object)this);
+		_cachedTopLevel = topLevel != null ? new WeakReference<TopLevel>(topLevel) : null;
+		LiquidGlassClock.AttachTopLevel(topLevel);
 		LiquidGlassConfig.ConfigChanged += OnConfigChanged;
 		if (!_ambientSubscribed)
 		{
@@ -713,6 +723,7 @@ public class LiquidGlassBorder : Decorator
 	protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
 	{
 		base.OnDetachedFromVisualTree(e);
+		_cachedTopLevel = null;
 		LiquidGlassConfig.ConfigChanged -= OnConfigChanged;
 		if (_ambientSubscribed)
 		{
@@ -722,6 +733,17 @@ public class LiquidGlassBorder : Decorator
 		StopFastLoop();
 	}
 
+	private TopLevel? ResolveCachedTopLevel()
+	{
+		if (_cachedTopLevel != null && _cachedTopLevel.TryGetTarget(out TopLevel? cached))
+		{
+			return cached;
+		}
+		TopLevel? resolved = TopLevel.GetTopLevel((Visual)(object)this);
+		_cachedTopLevel = resolved != null ? new WeakReference<TopLevel>(resolved) : null;
+		return resolved;
+	}
+
 	private void OnConfigChanged()
 	{
 		((Visual)this).InvalidateVisual();
@@ -729,21 +751,21 @@ public class LiquidGlassBorder : Decorator
 
 	private void OnAmbientTick(double now, double dt)
 	{
-		if (!LiquidGlassClock.IsHostWindowActiveAndVisible((Visual)(object)this))
+		if (!((Visual)this).IsVisible)
+		{
+			return;
+		}
+		TopLevel? topLevel = ResolveCachedTopLevel();
+		if (topLevel == null || !topLevel.IsVisible || (topLevel is Window win && win.WindowState == WindowState.Minimized))
 		{
 			return;
 		}
 		Rect bounds = ((Visual)this).Bounds;
-		if (bounds.Width < 2.0)
+		if (bounds.Width < 2.0 || bounds.Height < 2.0)
 		{
 			return;
 		}
-		bounds = ((Visual)this).Bounds;
-		if (bounds.Height < 2.0)
-		{
-			return;
-		}
-		if (EditModeHelper.IsInEditMode(this))
+		if (MainWindowStylesAssist.GetMainWindowInEditMode(this) || EditModeHelper.IsTopLevelInEditMode(topLevel))
 		{
 			StopFastLoop();
 			if (!_wasInEditMode)
@@ -758,12 +780,14 @@ public class LiquidGlassBorder : Decorator
 		{
 			return;
 		}
-		TopLevel? topLevel = TopLevel.GetTopLevel((Visual)(object)this);
 		LiquidGlassBackdropMode resolvedMode = ResolveBackdropMode(topLevel);
 		if (resolvedMode == LiquidGlassBackdropMode.DesktopCapture)
 		{
 			long publishedVersion = DesktopBackdropCaptureService.Instance.PublishedVersion;
-			if (publishedVersion == _lastRenderedBackdropVersion && now - _lastAmbientRenderTime < 0.05)
+			bool sizeChanged = Math.Abs(bounds.Width - _lastRenderedWidth) > 0.5 || Math.Abs(bounds.Height - _lastRenderedHeight) > 0.5;
+			bool darkChanged = _hasAdaptiveSample && _adaptiveGlassDark != _lastRenderedIsDark;
+			// Redraw immediately on new captured frame, resize, or polarity flip; idle static shimmer at ~10 FPS
+			if (publishedVersion == _lastRenderedBackdropVersion && !sizeChanged && !darkChanged && now - _lastAmbientRenderTime < 0.10)
 			{
 				return;
 			}
@@ -1126,6 +1150,9 @@ public class LiquidGlassBorder : Decorator
 		}
 		Color tintColor = TintColor;
 		float num4 = (float)Math.Clamp(TintOpacity * ((double)(int)tintColor.A / 255.0), 0.0, 1.0);
+		_lastRenderedWidth = val.Width;
+		_lastRenderedHeight = val.Height;
+		_lastRenderedIsDark = isDark;
 		context.Custom((ICustomDrawOperation)(object)new LiquidGlassDrawOp(val, (float)num, (float)num3, (float)num2, (float)edgeRefractionSensitivity, (float)sideRefractionBoost, (float)elapsed, new SKPoint((float)val4.X, (float)val4.Y), (float)_hoverLevel, (float)_pressLevel, new SKPoint((float)_ripplePos.X, (float)_ripplePos.Y), (float)_rippleRadius, (float)_rippleAlpha, isDark, (float)(int)tintColor.R / 255f, (float)(int)tintColor.G / 255f, (float)(int)tintColor.B / 255f, num4, liquidGlassBackdropMode, EnableShadow, new SKPoint((float)val5.X, (float)val5.Y), new SKSize((float)Math.Max(1.0, val6.Width), (float)Math.Max(1.0, val6.Height)), hwnd, winScreenOrigin));
 	}
 }

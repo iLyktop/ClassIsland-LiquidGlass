@@ -26,12 +26,16 @@ public sealed class MainWindowJellyController : IDisposable
     private readonly List<LiquidGlassBorder> _glassCache = new List<LiquidGlassBorder>();
     private WeakReference<Control>? _cachedHitTarget;
     private WeakReference<Visual>? _cachedTransformTarget;
+    private WeakReference<TopLevel>? _cachedTopLevel;
 
     private bool _attached;
     private bool _wasLeftDown;
     private bool _wasHovered;
     private bool _jellyVisualLock;
     private bool _wasSuppressed;
+    private bool _hasLastFeedPos;
+    private double _lastFeedLocalX;
+    private double _lastFeedLocalY;
     private double _postReleaseKeepVisibleUntil;
     private Point _grabStartScreenDip;
     private double _grabAnchorX;
@@ -100,6 +104,8 @@ public sealed class MainWindowJellyController : IDisposable
             _glassCache.Clear();
             _cachedHitTarget = null;
             _cachedTransformTarget = null;
+            _cachedTopLevel = null;
+            _hasLastFeedPos = false;
             SetJellyVisualLock(active: false);
         }
     }
@@ -109,10 +115,12 @@ public sealed class MainWindowJellyController : IDisposable
         _wasSuppressed = true;
         _wasHovered = false;
         _wasLeftDown = false;
+        _hasLastFeedPos = false;
         _physics.Reset(ResolveTransformTarget());
         _glassCache.Clear();
         _cachedHitTarget = null;
         _cachedTransformTarget = null;
+        _cachedTopLevel = null;
         LiquidGlassClock.UnsubscribeFast(OnTick);
         SetJellyVisualLock(active: false);
     }
@@ -130,7 +138,7 @@ public sealed class MainWindowJellyController : IDisposable
         }
 
         double elapsed = now - _lastTickTime;
-        double minInterval = (_wasHovered || _physics.IsDragging || _physics.IsActive) ? 0.003 : 0.03;
+        double minInterval = (_wasHovered || _physics.IsDragging || _physics.IsActive) ? 0.003 : 0.04;
         if (elapsed < minInterval)
         {
             return;
@@ -163,7 +171,16 @@ public sealed class MainWindowJellyController : IDisposable
             return;
         }
 
-        TopLevel? topLevel = TopLevel.GetTopLevel(hitTarget);
+        TopLevel? topLevel = null;
+        if (_cachedTopLevel != null && _cachedTopLevel.TryGetTarget(out TopLevel? cachedTop) && cachedTop.IsVisible)
+        {
+            topLevel = cachedTop;
+        }
+        else
+        {
+            topLevel = TopLevel.GetTopLevel(hitTarget);
+            _cachedTopLevel = topLevel != null ? new WeakReference<TopLevel>(topLevel) : null;
+        }
         double renderScaling = topLevel?.RenderScaling ?? 1.0;
         if (renderScaling <= 0.1)
         {
@@ -213,17 +230,28 @@ public sealed class MainWindowJellyController : IDisposable
             _physics.SetHovered(isHovered);
             if (isHovered)
             {
+                _hasLastFeedPos = true;
+                _lastFeedLocalX = localX;
+                _lastFeedLocalY = localY;
                 FeedGlassEnter(hitTarget, localX, localY);
                 LiquidGlassClock.SubscribeFast(OnTick);
             }
             else if (!_physics.IsDragging)
             {
+                _hasLastFeedPos = false;
                 FeedGlassExit();
             }
         }
         else if (isHovered || _physics.IsDragging)
         {
-            FeedGlassMove(hitTarget, localX, localY);
+            // Only wake the glass fast shader loop when the cursor actually moved
+            if (!_hasLastFeedPos || Math.Abs(localX - _lastFeedLocalX) > 0.4 || Math.Abs(localY - _lastFeedLocalY) > 0.4)
+            {
+                _hasLastFeedPos = true;
+                _lastFeedLocalX = localX;
+                _lastFeedLocalY = localY;
+                FeedGlassMove(hitTarget, localX, localY);
+            }
         }
 
         if (justPressed && isHovered)
@@ -286,7 +314,6 @@ public sealed class MainWindowJellyController : IDisposable
                 }
             }
             _hostControl.InvalidateVisual();
-            topLevel?.InvalidateVisual();
         }
 
         if (!stillActive && !_physics.IsDragging && !_wasHovered)

@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
@@ -12,13 +10,16 @@ using Avalonia.VisualTree;
 using ClassIsland.Core.Assists;
 using ClassIsland.Core.Controls;
 using ClassIsland.LiquidGlassPlugin.Engine;
+using System.Collections.Generic;
 
 namespace ClassIsland.LiquidGlassPlugin.Controls;
 
 /// <summary>
-/// Renders crisp, zero-blur 8-direction text outlines directly behind TextBlocks
-/// (matching LiquidGlassMonitor's Direct2D DrawOutlinedText technique), eliminating
-/// DropShadowEffect blur halos, gray edges on completed lessons, and offscreen blur lag.
+/// Renders crisp, zero-blur text outlines directly behind TextBlocks
+/// (modeled after LiquidGlassMonitor's Direct2D DrawOutlinedText technique),
+/// with dirty-signature gating and zero DispatcherPriority.Render loops so
+/// idle CPU/GPU cost is virtually zero and ProgressBar/layout animations
+/// never cause lag or stalls.
 /// </summary>
 public sealed class ScheduleTextOutlineLayer : Control
 {
@@ -35,25 +36,22 @@ public sealed class ScheduleTextOutlineLayer : Control
         new Point(0.85, 0.85)
     };
 
-    // Tighter, lighter offsets for completed/faded lessons so small glyphs never plug up or turn muddy
+    // Crisp, airy 4-direction outline for completed/faded lessons (50% fewer draw calls & never muddy)
     private static readonly Point[] FadedOutlineOffsets =
     {
-        new Point(-0.72, 0.0),
-        new Point(0.72, 0.0),
-        new Point(0.0, -0.72),
-        new Point(0.0, 0.72),
-        new Point(-0.56, -0.56),
-        new Point(0.56, -0.56),
-        new Point(-0.56, 0.56),
-        new Point(0.56, 0.56)
+        new Point(-0.70, 0.0),
+        new Point(0.70, 0.0),
+        new Point(0.0, -0.70),
+        new Point(0.0, 0.70)
     };
 
-    // Soft two-tap micro shadow for Adaptive (no-outline) mode
+    // Ultra-light 1-tap micro shadow for Adaptive (no-outline) mode
     private static readonly Point[] SoftShadowOffsets =
     {
-        new Point(0.0, 0.55),
-        new Point(0.0, 1.05)
+        new Point(0.0, 0.85)
     };
+
+    private const double MinDirtyCheckIntervalSeconds = 0.08;
 
     private readonly WeakReference<Control> _hostRef;
     private readonly bool _isComponentRoot;
@@ -61,8 +59,12 @@ public sealed class ScheduleTextOutlineLayer : Control
     private bool _isOutlineMode = true;
     private bool _isDarkBackdrop = true;
     private Color _outlineColor = Colors.Black;
-    private bool _invalidateQueued;
+    private bool _checkQueued;
     private bool _layoutHooked;
+    private bool _hasRenderedOnce;
+    private long _lastContentSignature;
+    private double _lastDirtyCheckTime = -10.0;
+    private bool _inEditModeCached;
 
     private readonly Dictionary<uint, ImmutableSolidColorBrush> _brushCache = new Dictionary<uint, ImmutableSolidColorBrush>();
 
@@ -86,16 +88,20 @@ public sealed class ScheduleTextOutlineLayer : Control
         _hostRef = new WeakReference<Control>(hostControl);
         _isComponentRoot = isComponentRoot;
         IsHitTestVisible = false;
-        ClipToBounds = false;
+        ClipToBounds = true;
         ZIndex = -50;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
-        AttachLayoutHook(hostControl);
     }
+
+    /// <summary>
+    /// Never contribute to parent Grid/Panel measurement so inserting this layer cannot perturb layout.
+    /// </summary>
+    protected override Size MeasureOverride(Size availableSize) => default;
 
     public void AttachLayoutHook(Control hostControl)
     {
-        if (_layoutHooked)
+        if (_layoutHooked || !_enabled)
         {
             return;
         }
@@ -114,19 +120,66 @@ public sealed class ScheduleTextOutlineLayer : Control
 
     private void OnHostLayoutUpdated(object? sender, EventArgs e)
     {
-        if (!_enabled || _invalidateQueued)
+        if (!_enabled || _checkQueued)
         {
             return;
         }
-        _invalidateQueued = true;
-        Dispatcher.UIThread.Post(() =>
+
+        double now = LiquidGlassClock.ElapsedSeconds;
+        if (now - _lastDirtyCheckTime < MinDirtyCheckIntervalSeconds)
         {
-            _invalidateQueued = false;
-            if (_enabled && this.IsAttachedToVisualTree())
-            {
-                InvalidateVisual();
-            }
-        }, DispatcherPriority.Render);
+            return;
+        }
+
+        QueueDirtyCheck();
+    }
+
+    private void QueueDirtyCheck()
+    {
+        if (!_enabled || _checkQueued)
+        {
+            return;
+        }
+        _checkQueued = true;
+        // Post at Background priority (NEVER Render) so layout animations can never starve the UI thread.
+        Dispatcher.UIThread.Post(RunDirtyCheck, DispatcherPriority.Background);
+    }
+
+    private void RunDirtyCheck()
+    {
+        _checkQueued = false;
+        if (!_enabled || !this.IsAttachedToVisualTree() || !_hostRef.TryGetTarget(out Control? host))
+        {
+            return;
+        }
+
+        double now = LiquidGlassClock.ElapsedSeconds;
+        if (now - _lastDirtyCheckTime < MinDirtyCheckIntervalSeconds * 0.75)
+        {
+            return;
+        }
+        _lastDirtyCheckTime = now;
+
+        bool inEditMode = EditModeHelper.IsInEditMode(host);
+        if (inEditMode != _inEditModeCached)
+        {
+            _inEditModeCached = inEditMode;
+            _hasRenderedOnce = false;
+            InvalidateVisual();
+            return;
+        }
+        if (inEditMode)
+        {
+            return;
+        }
+
+        long sig = ComputeContentSignature(host);
+        if (!_hasRenderedOnce || sig != _lastContentSignature)
+        {
+            _lastContentSignature = sig;
+            _hasRenderedOnce = false;
+            InvalidateVisual();
+        }
     }
 
     public void Configure(bool enabled, bool isOutlineMode, bool isDarkBackdrop, Color outlineColor)
@@ -141,16 +194,43 @@ public sealed class ScheduleTextOutlineLayer : Control
         _isDarkBackdrop = isDarkBackdrop;
         _outlineColor = outlineColor;
 
+        if (_enabled)
+        {
+            if (this.IsAttachedToVisualTree() && _hostRef.TryGetTarget(out Control? host))
+            {
+                AttachLayoutHook(host);
+            }
+        }
+        else
+        {
+            DetachLayoutHook();
+        }
+
         if (changed)
         {
+            _hasRenderedOnce = false;
             InvalidateVisual();
         }
+    }
+
+    /// <summary>
+    /// Cheaply checks whether visible text/positions/opacity changed before invalidating visual.
+    /// Avoids redundant full-layer GPU redraws when desktop and text are static.
+    /// </summary>
+    public void NotifyMaybeDirty()
+    {
+        if (!_enabled || !this.IsAttachedToVisualTree())
+        {
+            return;
+        }
+        QueueDirtyCheck();
     }
 
     public void RequestRedraw()
     {
         if (_enabled)
         {
+            _hasRenderedOnce = false;
             InvalidateVisual();
         }
     }
@@ -158,12 +238,10 @@ public sealed class ScheduleTextOutlineLayer : Control
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (_hostRef.TryGetTarget(out Control? host))
+        if (_enabled && _hostRef.TryGetTarget(out Control? host))
         {
             AttachLayoutHook(host);
-        }
-        if (_enabled)
-        {
+            _hasRenderedOnce = false;
             InvalidateVisual();
         }
     }
@@ -171,46 +249,41 @@ public sealed class ScheduleTextOutlineLayer : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        _checkQueued = false;
         DetachLayoutHook();
     }
 
-    public override void Render(DrawingContext context)
+    private long ComputeContentSignature(Control host)
     {
-        if (!_enabled || !_hostRef.TryGetTarget(out Control? host))
+        if (!host.IsVisible || host.Opacity <= 0.02)
         {
-            return;
-        }
-
-        if (EditModeHelper.IsInEditMode(host))
-        {
-            return;
+            return 0L;
         }
 
         bool isSeparated = MainWindowStylesAssist.GetIsIslandSeperated(host);
         bool skipSubComponentPresenters = !_isComponentRoot && isSeparated;
 
-        double hostOpacity = host.Opacity;
-        if (hostOpacity <= 0.02 || !host.IsVisible)
-        {
-            return;
-        }
+        long hash = 17L;
+        hash = hash * 31L + (_isOutlineMode ? 1L : 0L);
+        hash = hash * 31L + (_isDarkBackdrop ? 1L : 0L);
+        hash = hash * 31L + _outlineColor.ToUInt32();
+        hash = hash * 31L + (int)Math.Round(host.Bounds.Width * 2.0);
+        hash = hash * 31L + (int)Math.Round(host.Bounds.Height * 2.0);
+        hash = hash * 31L + (int)Math.Round(host.Opacity * 32.0);
 
-        try
-        {
-            RenderSubtree(context, host, host, skipSubComponentPresenters, 1.0, inFadedLesson: false);
-        }
-        catch
-        {
-        }
+        HashSubtree(host, host, skipSubComponentPresenters, 1.0, inFadedLesson: false, accX: 0.0, accY: 0.0, ref hash);
+        return hash;
     }
 
-    private void RenderSubtree(
-        DrawingContext context,
+    private void HashSubtree(
         Visual root,
         Visual current,
         bool skipSubComponentPresenters,
         double parentOpacity,
-        bool inFadedLesson)
+        bool inFadedLesson,
+        double accX,
+        double accY,
+        ref long hash)
     {
         if (!ReferenceEquals(current, root))
         {
@@ -243,26 +316,231 @@ public sealed class ScheduleTextOutlineLayer : Control
             inFadedLesson = true;
         }
 
+        if (!ReferenceEquals(current, root))
+        {
+            Rect b = current.Bounds;
+            accX += b.X;
+            accY += b.Y;
+        }
+
         if (current is TextBlock tb)
         {
-            DrawTextBlockOutline(context, tb, effectiveOpacity, inFadedLesson);
+            if (!HasRenderableText(tb))
+            {
+                return;
+            }
+
+            Rect b = tb.Bounds;
+            if (b.Width < 0.5 || b.Height < 0.5)
+            {
+                return;
+            }
+
+            unchecked
+            {
+                hash = hash * 31L + (int)Math.Round(accX * 2.0);
+                hash = hash * 31L + (int)Math.Round(accY * 2.0);
+                hash = hash * 31L + (int)Math.Round(b.Width * 2.0);
+                hash = hash * 31L + (int)Math.Round(b.Height * 2.0);
+                hash = hash * 31L + (int)Math.Round(effectiveOpacity * 32.0);
+                hash = hash * 31L + (inFadedLesson ? 1L : 0L);
+
+                string? text = tb.Text;
+                if (text != null)
+                {
+                    hash = hash * 31L + text.Length;
+                    hash = hash * 31L + text.GetHashCode(StringComparison.Ordinal);
+                }
+                else if (tb.Inlines != null)
+                {
+                    hash = hash * 31L + tb.Inlines.Count;
+                    for (int i = 0; i < tb.Inlines.Count; i++)
+                    {
+                        if (tb.Inlines[i] is Avalonia.Controls.Documents.Run r && r.Text != null)
+                        {
+                            hash = hash * 31L + r.Text.GetHashCode(StringComparison.Ordinal);
+                        }
+                    }
+                }
+            }
             return;
         }
 
         foreach (Visual child in current.GetVisualChildren())
         {
-            RenderSubtree(context, root, child, skipSubComponentPresenters, effectiveOpacity, inFadedLesson);
+            HashSubtree(root, child, skipSubComponentPresenters, effectiveOpacity, inFadedLesson, accX, accY, ref hash);
         }
     }
 
-    private void DrawTextBlockOutline(DrawingContext context, TextBlock tb, double effectiveOpacity, bool inFadedLesson)
+    private static bool HasRenderableText(TextBlock tb)
     {
-        Rect bounds = tb.Bounds;
-        if (bounds.Width < 0.5 || bounds.Height < 0.5)
+        if (!string.IsNullOrWhiteSpace(tb.Text))
+        {
+            return true;
+        }
+        return tb.Inlines != null && tb.Inlines.Count > 0;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        if (!_enabled || !_hostRef.TryGetTarget(out Control? host))
         {
             return;
         }
 
+        bool inEditMode = EditModeHelper.IsInEditMode(host);
+        _inEditModeCached = inEditMode;
+        if (inEditMode)
+        {
+            return;
+        }
+
+        bool isSeparated = MainWindowStylesAssist.GetIsIslandSeperated(host);
+        bool skipSubComponentPresenters = !_isComponentRoot && isSeparated;
+
+        double hostOpacity = host.Opacity;
+        if (hostOpacity <= 0.02 || !host.IsVisible)
+        {
+            _lastContentSignature = 0L;
+            _hasRenderedOnce = true;
+            return;
+        }
+
+        double layoutScale = LayoutHelper.GetLayoutScale(host);
+        long sig = 17L;
+        sig = sig * 31L + (_isOutlineMode ? 1L : 0L);
+        sig = sig * 31L + (_isDarkBackdrop ? 1L : 0L);
+        sig = sig * 31L + _outlineColor.ToUInt32();
+        sig = sig * 31L + (int)Math.Round(host.Bounds.Width * 2.0);
+        sig = sig * 31L + (int)Math.Round(host.Bounds.Height * 2.0);
+        sig = sig * 31L + (int)Math.Round(host.Opacity * 32.0);
+
+        try
+        {
+            RenderSubtree(context, host, host, skipSubComponentPresenters, 1.0, inFadedLesson: false, layoutScale, accX: 0.0, accY: 0.0, ref sig);
+            _lastContentSignature = sig;
+            _hasRenderedOnce = true;
+        }
+        catch
+        {
+        }
+    }
+
+    private void RenderSubtree(
+        DrawingContext context,
+        Visual root,
+        Visual current,
+        bool skipSubComponentPresenters,
+        double parentOpacity,
+        bool inFadedLesson,
+        double layoutScale,
+        double accX,
+        double accY,
+        ref long sig)
+    {
+        if (!ReferenceEquals(current, root))
+        {
+            if (ReferenceEquals(current, this) || !current.IsVisible)
+            {
+                return;
+            }
+
+            if (current is ComponentPresenter presenter)
+            {
+                if (skipSubComponentPresenters && presenter.IsRootComponent)
+                {
+                    return;
+                }
+                if (presenter.Settings?.IsCustomForegroundColorEnabled == true)
+                {
+                    return;
+                }
+            }
+        }
+
+        double effectiveOpacity = ReferenceEquals(current, root) ? 1.0 : parentOpacity * current.Opacity;
+        if (effectiveOpacity <= 0.02)
+        {
+            return;
+        }
+
+        if (!inFadedLesson && current is Control ctrl && ctrl.Name == "_LessonsRoot" && ctrl.Classes.Contains("faded"))
+        {
+            inFadedLesson = true;
+        }
+
+        if (!ReferenceEquals(current, root))
+        {
+            Rect b = current.Bounds;
+            accX += b.X;
+            accY += b.Y;
+        }
+
+        if (current is TextBlock tb)
+        {
+            if (!HasRenderableText(tb))
+            {
+                return;
+            }
+
+            Rect tbBounds = tb.Bounds;
+            if (tbBounds.Width < 0.5 || tbBounds.Height < 0.5)
+            {
+                return;
+            }
+
+            unchecked
+            {
+                sig = sig * 31L + (int)Math.Round(accX * 2.0);
+                sig = sig * 31L + (int)Math.Round(accY * 2.0);
+                sig = sig * 31L + (int)Math.Round(tbBounds.Width * 2.0);
+                sig = sig * 31L + (int)Math.Round(tbBounds.Height * 2.0);
+                sig = sig * 31L + (int)Math.Round(effectiveOpacity * 32.0);
+                sig = sig * 31L + (inFadedLesson ? 1L : 0L);
+
+                string? text = tb.Text;
+                if (text != null)
+                {
+                    sig = sig * 31L + text.Length;
+                    sig = sig * 31L + text.GetHashCode(StringComparison.Ordinal);
+                }
+                else if (tb.Inlines != null)
+                {
+                    sig = sig * 31L + tb.Inlines.Count;
+                    for (int i = 0; i < tb.Inlines.Count; i++)
+                    {
+                        if (tb.Inlines[i] is Avalonia.Controls.Documents.Run r && r.Text != null)
+                        {
+                            sig = sig * 31L + r.Text.GetHashCode(StringComparison.Ordinal);
+                        }
+                    }
+                }
+            }
+
+            try
+            {
+                DrawTextBlockOutline(context, tb, tbBounds, effectiveOpacity, inFadedLesson, layoutScale);
+            }
+            catch
+            {
+            }
+            return;
+        }
+
+        foreach (Visual child in current.GetVisualChildren())
+        {
+            RenderSubtree(context, root, child, skipSubComponentPresenters, effectiveOpacity, inFadedLesson, layoutScale, accX, accY, ref sig);
+        }
+    }
+
+    private void DrawTextBlockOutline(
+        DrawingContext context,
+        TextBlock tb,
+        Rect bounds,
+        double effectiveOpacity,
+        bool inFadedLesson,
+        double layoutScale)
+    {
         TextLayout? layout = tb.TextLayout;
         if (layout == null || layout.TextLines == null || layout.TextLines.Count == 0)
         {
@@ -279,8 +557,7 @@ public sealed class ScheduleTextOutlineLayer : Control
         Thickness padding = tb.Padding;
         if (tb.UseLayoutRounding)
         {
-            double scale = LayoutHelper.GetLayoutScale(tb);
-            padding = LayoutHelper.RoundLayoutThickness(padding, scale, scale);
+            padding = LayoutHelper.RoundLayoutThickness(padding, layoutScale, layoutScale);
         }
 
         double originX = padding.Left;
@@ -307,9 +584,9 @@ public sealed class ScheduleTextOutlineLayer : Control
         {
             if (isFaded)
             {
-                // Completed lessons: lighter, tighter halo scaled by effective opacity so glyphs stay airy & readable
+                // Completed lessons: lighter, tighter 4-direction halo scaled by effective opacity
                 offsets = FadedOutlineOffsets;
-                double baseAlpha = _isDarkBackdrop ? 0.48 : 0.56;
+                double baseAlpha = _isDarkBackdrop ? 0.52 : 0.60;
                 alpha = (byte)Math.Clamp((int)Math.Round(255.0 * baseAlpha * effectiveOpacity), 0, 255);
             }
             else
@@ -336,46 +613,71 @@ public sealed class ScheduleTextOutlineLayer : Control
 
         ImmutableSolidColorBrush brush = GetImmutableBrush(Color.FromArgb(alpha, _outlineColor.R, _outlineColor.G, _outlineColor.B));
 
-        using (context.PushTransform(toLayer.Value))
+        Matrix m = toLayer.Value;
+        bool isPureTranslation = Math.Abs(m.M11 - 1.0) < 0.0001
+            && Math.Abs(m.M22 - 1.0) < 0.0001
+            && Math.Abs(m.M12) < 0.0001
+            && Math.Abs(m.M21) < 0.0001;
+
+        if (isPureTranslation)
         {
-            double currentY = top;
-            IReadOnlyList<TextLine> lines = layout.TextLines;
-            for (int li = 0; li < lines.Count; li++)
+            // Fold outer transform into run translation to halve PushTransform scene-graph nodes
+            DrawTextLayoutOutlined(context, layout, brush, offsets, originX + m.M31, top + m.M32);
+        }
+        else
+        {
+            using (context.PushTransform(m))
             {
-                TextLine line = lines[li];
-                double currentX = originX + line.Start;
-                IReadOnlyList<TextRun> runs = line.TextRuns;
+                DrawTextLayoutOutlined(context, layout, brush, offsets, originX, top);
+            }
+        }
+    }
 
-                for (int ri = 0; ri < runs.Count; ri++)
+    private static void DrawTextLayoutOutlined(
+        DrawingContext context,
+        TextLayout layout,
+        ImmutableSolidColorBrush brush,
+        Point[] offsets,
+        double baseOriginX,
+        double baseTop)
+    {
+        double currentY = baseTop;
+        IReadOnlyList<TextLine> lines = layout.TextLines;
+        for (int li = 0; li < lines.Count; li++)
+        {
+            TextLine line = lines[li];
+            double currentX = baseOriginX + line.Start;
+            IReadOnlyList<TextRun> runs = line.TextRuns;
+
+            for (int ri = 0; ri < runs.Count; ri++)
+            {
+                if (runs[ri] is not DrawableTextRun drawableRun)
                 {
-                    if (runs[ri] is not DrawableTextRun drawableRun)
-                    {
-                        continue;
-                    }
-
-                    double baselineOffset = GetBaselineOffset(line, drawableRun);
-                    if (drawableRun is ShapedTextRun shaped
-                        && shaped.GlyphRun != null
-                        && shaped.GlyphRun.GlyphInfos.Count > 0
-                        && shaped.Properties.Typeface != default)
-                    {
-                        double runY = currentY + baselineOffset;
-                        GlyphRun glyphRun = shaped.GlyphRun;
-                        for (int oi = 0; oi < offsets.Length; oi++)
-                        {
-                            Point off = offsets[oi];
-                            using (context.PushTransform(Matrix.CreateTranslation(currentX + off.X, runY + off.Y)))
-                            {
-                                context.DrawGlyphRun(brush, glyphRun);
-                            }
-                        }
-                    }
-
-                    currentX += drawableRun.Size.Width;
+                    continue;
                 }
 
-                currentY += line.Height;
+                double baselineOffset = GetBaselineOffset(line, drawableRun);
+                if (drawableRun is ShapedTextRun shaped
+                    && shaped.GlyphRun != null
+                    && shaped.GlyphRun.GlyphInfos.Count > 0
+                    && shaped.Properties.Typeface != default)
+                {
+                    double runY = currentY + baselineOffset;
+                    GlyphRun glyphRun = shaped.GlyphRun;
+                    for (int oi = 0; oi < offsets.Length; oi++)
+                    {
+                        Point off = offsets[oi];
+                        using (context.PushTransform(Matrix.CreateTranslation(currentX + off.X, runY + off.Y)))
+                        {
+                            context.DrawGlyphRun(brush, glyphRun);
+                        }
+                    }
+                }
+
+                currentX += drawableRun.Size.Width;
             }
+
+            currentY += line.Height;
         }
     }
 

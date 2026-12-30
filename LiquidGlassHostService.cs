@@ -500,13 +500,13 @@ public sealed class LiquidGlassHostService : IHostedService, IDisposable
             {
                 ScheduleTextOutlineAssist.AttachToContentRoot(presenter, isComponentRoot: true);
             }
-            Dispatcher.UIThread.Post(() => ScheduleTextOutlineAssist.RefreshHostForDescendant(presenter), DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(() => ScheduleTextOutlineAssist.RefreshHostForDescendant(presenter), DispatcherPriority.Background);
             return;
         }
         if (control is ClassIsland.Core.Abstractions.Controls.ComponentBase)
         {
             ScheduleTextOutlineAssist.RefreshHostForDescendant(control);
-            Dispatcher.UIThread.Post(() => ScheduleTextOutlineAssist.RefreshHostForDescendant(control), DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(() => ScheduleTextOutlineAssist.RefreshHostForDescendant(control), DispatcherPriority.Background);
             return;
         }
         string typeName = control.GetType().Name;

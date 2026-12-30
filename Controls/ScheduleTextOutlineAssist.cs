@@ -47,14 +47,21 @@ public static class ScheduleTextOutlineAssist
         private Color? _appliedOutlineColor;
         private bool _appliedIsOutlineMode;
         private ScheduleTextOutlineLayer? _outlineLayer;
-        private double _lastLayerRedrawTime = -10.0;
+        private double _lastLayerNotifyTime = -10.0;
+        private double _lastLayerInstallAttemptTime = -10.0;
 
-        private ScheduleTextOutlineLayer? EnsureOutlineLayer(Control target)
+        private ScheduleTextOutlineLayer? EnsureOutlineLayer(Control target, bool allowRetry = true)
         {
             if (_outlineLayer != null && _outlineLayer.IsAttachedToVisualTree())
             {
                 return _outlineLayer;
             }
+            double now = LiquidGlassClock.ElapsedSeconds;
+            if (!allowRetry && _lastLayerInstallAttemptTime >= 0.0 && now - _lastLayerInstallAttemptTime < 2.0)
+            {
+                return null;
+            }
+            _lastLayerInstallAttemptTime = now;
             _outlineLayer = ScheduleTextOutlineLayer.EnsureInstalled(target, _isComponentRoot, _isOverlayRoot);
             return _outlineLayer;
         }
@@ -368,15 +375,15 @@ public static class ScheduleTextOutlineAssist
                 return;
             }
 
-            // Keep outline layer synchronized with animated opacity transitions (.faded) and countdown text ticks
-            if (_overridesApplied && _appliedOutlineColor.HasValue && now - _lastLayerRedrawTime >= 0.25)
+            // Gently check for opacity/text transitions (.faded animations, countdowns) without forcing blind redraws
+            if (_overridesApplied && _appliedOutlineColor.HasValue && now - _lastLayerNotifyTime >= 0.5)
             {
-                _lastLayerRedrawTime = now;
-                ScheduleTextOutlineLayer? layer = EnsureOutlineLayer(target);
+                _lastLayerNotifyTime = now;
+                ScheduleTextOutlineLayer? layer = EnsureOutlineLayer(target, allowRetry: false);
                 if (layer != null)
                 {
                     layer.Configure(enabled: true, _appliedIsOutlineMode, _currentIsDarkBackdrop, _appliedOutlineColor.Value);
-                    layer.RequestRedraw();
+                    layer.NotifyMaybeDirty();
                 }
             }
 
@@ -387,7 +394,7 @@ public static class ScheduleTextOutlineAssist
                     ApplyClassicBlackWithWhiteOutline(target);
                     _lastDescendantSyncTime = now;
                 }
-                else if (now - _lastDescendantSyncTime >= 0.75)
+                else if (now - _lastDescendantSyncTime >= 2.0)
                 {
                     _lastDescendantSyncTime = now;
                     SyncDescendantInlineForegrounds(target, _appliedPrimaryBrush!);
@@ -403,7 +410,7 @@ public static class ScheduleTextOutlineAssist
 
             long currentVersion = DesktopBackdropCaptureService.Instance.PublishedVersion;
             bool needsReapply = NeedsReapply(target);
-            bool needPeriodicSync = _overridesApplied && _appliedPrimaryBrush != null && (now - _lastDescendantSyncTime >= 0.75);
+            bool needPeriodicSync = _overridesApplied && _appliedPrimaryBrush != null && (now - _lastDescendantSyncTime >= 2.0);
 
             // Fast path: backdrop frame hasn't changed since we last sampled it
             if (_hasSampledOwnBackdrop && currentVersion == _lastSampledBackdropVersion && !needsReapply)
