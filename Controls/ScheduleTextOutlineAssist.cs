@@ -46,6 +46,18 @@ public static class ScheduleTextOutlineAssist
         private IBrush? _appliedPrimaryBrush;
         private Color? _appliedOutlineColor;
         private bool _appliedIsOutlineMode;
+        private ScheduleTextOutlineLayer? _outlineLayer;
+        private double _lastLayerRedrawTime = -10.0;
+
+        private ScheduleTextOutlineLayer? EnsureOutlineLayer(Control target)
+        {
+            if (_outlineLayer != null && _outlineLayer.IsAttachedToVisualTree())
+            {
+                return _outlineLayer;
+            }
+            _outlineLayer = ScheduleTextOutlineLayer.EnsureInstalled(target, _isComponentRoot, _isOverlayRoot);
+            return _outlineLayer;
+        }
 
         public AdaptiveTextHost(Control control, bool isComponentRoot, bool isOverlayRoot = false)
         {
@@ -209,13 +221,14 @@ public static class ScheduleTextOutlineAssist
 
             if (inEditMode)
             {
+                _outlineLayer?.Configure(enabled: false, isOutlineMode: false, isDarkBackdrop: _currentIsDarkBackdrop, outlineColor: Colors.Transparent);
                 if (_overridesApplied)
                 {
                     ClearOverrides(target);
                 }
                 else
                 {
-                    target.Effect = null;
+                    ClearTargetManagedEffect(target);
                 }
             }
             else
@@ -250,7 +263,11 @@ public static class ScheduleTextOutlineAssist
                 else
                 {
                     SyncDescendantInlineForegrounds(target, _appliedPrimaryBrush);
-                    SyncDescendantOutlineEffects(target, _appliedOutlineColor, _appliedIsOutlineMode);
+                    if (_appliedOutlineColor.HasValue)
+                    {
+                        EnsureOutlineLayer(target)?.Configure(enabled: true, _appliedIsOutlineMode, _currentIsDarkBackdrop, _appliedOutlineColor.Value);
+                        _outlineLayer?.RequestRedraw();
+                    }
                     _lastDescendantSyncTime = LiquidGlassClock.ElapsedSeconds;
                 }
             }
@@ -305,6 +322,7 @@ public static class ScheduleTextOutlineAssist
                 _wasInEditMode = inEditMode;
                 if (inEditMode)
                 {
+                    _outlineLayer?.Configure(enabled: false, isOutlineMode: false, isDarkBackdrop: _currentIsDarkBackdrop, outlineColor: Colors.Transparent);
                     if (_overridesApplied)
                     {
                         ClearOverrides(target);
@@ -350,6 +368,18 @@ public static class ScheduleTextOutlineAssist
                 return;
             }
 
+            // Keep outline layer synchronized with animated opacity transitions (.faded) and countdown text ticks
+            if (_overridesApplied && _appliedOutlineColor.HasValue && now - _lastLayerRedrawTime >= 0.25)
+            {
+                _lastLayerRedrawTime = now;
+                ScheduleTextOutlineLayer? layer = EnsureOutlineLayer(target);
+                if (layer != null)
+                {
+                    layer.Configure(enabled: true, _appliedIsOutlineMode, _currentIsDarkBackdrop, _appliedOutlineColor.Value);
+                    layer.RequestRedraw();
+                }
+            }
+
             if (LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.BlackWithWhiteOutline)
             {
                 if (NeedsReapply(target))
@@ -361,7 +391,6 @@ public static class ScheduleTextOutlineAssist
                 {
                     _lastDescendantSyncTime = now;
                     SyncDescendantInlineForegrounds(target, _appliedPrimaryBrush!);
-                    SyncDescendantOutlineEffects(target, _appliedOutlineColor, _appliedIsOutlineMode);
                 }
                 return;
             }
@@ -383,7 +412,6 @@ public static class ScheduleTextOutlineAssist
                 {
                     _lastDescendantSyncTime = now;
                     SyncDescendantInlineForegrounds(target, _appliedPrimaryBrush!);
-                    SyncDescendantOutlineEffects(target, _appliedOutlineColor, _appliedIsOutlineMode);
                 }
                 return;
             }
@@ -440,7 +468,6 @@ public static class ScheduleTextOutlineAssist
                         {
                             _lastDescendantSyncTime = now;
                             SyncDescendantInlineForegrounds(target, _appliedPrimaryBrush!);
-                            SyncDescendantOutlineEffects(target, _appliedOutlineColor, _appliedIsOutlineMode);
                         }
                         return;
                     }
@@ -469,7 +496,6 @@ public static class ScheduleTextOutlineAssist
                 {
                     _lastDescendantSyncTime = now;
                     SyncDescendantInlineForegrounds(target, _appliedPrimaryBrush!);
-                    SyncDescendantOutlineEffects(target, _appliedOutlineColor, _appliedIsOutlineMode);
                 }
             }
             catch
@@ -625,16 +651,17 @@ public static class ScheduleTextOutlineAssist
         {
             SolidColorBrush primary = isDarkBackdrop ? CrispWhiteBrush : CrispBlackBrush;
             SolidColorBrush secondary = isDarkBackdrop ? CrispWhiteSecondaryBrush : CrispBlackSecondaryBrush;
-            Color shadowColor = isDarkBackdrop ? Color.FromArgb(190, 0, 0, 0) : Color.FromArgb(200, 255, 255, 255);
+            Color shadowColor = isDarkBackdrop ? Colors.Black : Colors.White;
             SetBrushes(target, primary, secondary);
             _appliedPrimaryBrush = primary;
             _appliedOutlineColor = shadowColor;
             _appliedIsOutlineMode = false;
             _overridesApplied = true;
-            // Never apply DropShadowEffect on container roots (it shadows selected boxes/progress bars and multiplies blur layers).
             ClearTargetManagedEffect(target);
+            ClearDescendantManagedEffects(target);
+            EnsureOutlineLayer(target)?.Configure(enabled: true, isOutlineMode: false, isDarkBackdrop: isDarkBackdrop, outlineColor: shadowColor);
+            _outlineLayer?.RequestRedraw();
             SyncDescendantInlineForegrounds(target, primary);
-            SyncDescendantOutlineEffects(target, shadowColor, isOutlineMode: false);
             InvalidateDescendantVisuals(target);
         }
 
@@ -642,25 +669,27 @@ public static class ScheduleTextOutlineAssist
         {
             SolidColorBrush primary = isDarkBackdrop ? CrispWhiteBrush : CrispBlackBrush;
             Color outlineColor = isDarkBackdrop ? Colors.Black : Colors.White;
-            ApplyCrispOutlineStyle(target, primary, outlineColor);
+            ApplyCrispOutlineStyle(target, primary, outlineColor, isDarkBackdrop);
         }
 
         private void ApplyClassicBlackWithWhiteOutline(Control target)
         {
-            ApplyCrispOutlineStyle(target, CrispBlackBrush, Colors.White);
+            ApplyCrispOutlineStyle(target, CrispBlackBrush, Colors.White, isDarkBackdrop: false);
         }
 
-        private void ApplyCrispOutlineStyle(Control target, SolidColorBrush primary, Color outlineColor)
+        private void ApplyCrispOutlineStyle(Control target, SolidColorBrush primary, Color outlineColor, bool isDarkBackdrop)
         {
             SetBrushes(target, primary, primary);
             _appliedPrimaryBrush = primary;
             _appliedOutlineColor = outlineColor;
             _appliedIsOutlineMode = true;
             _overridesApplied = true;
-            // Never apply DropShadowEffect on container roots; apply a single crisp pass on leaf text/icons only.
+            // Render crisp zero-blur 8-direction outline behind text (matching LiquidGlassMonitor), no DropShadowEffect anywhere.
             ClearTargetManagedEffect(target);
+            ClearDescendantManagedEffects(target);
+            EnsureOutlineLayer(target)?.Configure(enabled: true, isOutlineMode: true, isDarkBackdrop: isDarkBackdrop, outlineColor: outlineColor);
+            _outlineLayer?.RequestRedraw();
             SyncDescendantInlineForegrounds(target, primary);
-            SyncDescendantOutlineEffects(target, outlineColor, isOutlineMode: true);
             InvalidateDescendantVisuals(target);
         }
 
@@ -720,6 +749,7 @@ public static class ScheduleTextOutlineAssist
                 _appliedPrimaryBrush = null;
                 _appliedOutlineColor = null;
                 _appliedIsOutlineMode = false;
+                _outlineLayer?.Configure(enabled: false, isOutlineMode: false, isDarkBackdrop: _currentIsDarkBackdrop, outlineColor: Colors.Transparent);
                 if (target is TemplatedControl templated)
                 {
                     templated.ClearValue(TemplatedControl.ForegroundProperty);
@@ -865,132 +895,6 @@ public static class ScheduleTextOutlineAssist
                 cur = cur.GetVisualParent();
             }
             return false;
-        }
-
-        private static bool HasFadedLessonAncestor(Visual leaf, Visual stopAt)
-        {
-            Visual? cur = leaf.GetVisualParent();
-            while (cur != null && !ReferenceEquals(cur, stopAt))
-            {
-                if (cur is Control c && c.Name == "_LessonsRoot" && c.Classes.Contains("faded"))
-                {
-                    return true;
-                }
-                cur = cur.GetVisualParent();
-            }
-            return false;
-        }
-
-        private static void SetOutlineEffectIfNeeded(Visual visual, Color outlineColor, double blurRadius, double offsetY, double opacity)
-        {
-            if (visual.Effect is DropShadowEffect existing
-                && existing.Color == outlineColor
-                && Math.Abs(existing.BlurRadius - blurRadius) < 0.01
-                && Math.Abs(existing.OffsetX) < 0.01
-                && Math.Abs(existing.OffsetY - offsetY) < 0.01
-                && Math.Abs(existing.Opacity - opacity) < 0.01)
-            {
-                return;
-            }
-
-            visual.Effect = new DropShadowEffect
-            {
-                Color = outlineColor,
-                OffsetX = 0.0,
-                OffsetY = offsetY,
-                BlurRadius = blurRadius,
-                Opacity = opacity
-            };
-        }
-
-        private static void SyncDescendantOutlineEffects(Control target, Color? outlineColor, bool isOutlineMode)
-        {
-            if (!outlineColor.HasValue)
-            {
-                ClearDescendantManagedEffects(target);
-                return;
-            }
-
-            try
-            {
-                Color baseColor = outlineColor.Value;
-                bool targetIsMergedRoot = target is not ComponentPresenter;
-                bool isSeparated = MainWindowStylesAssist.GetIsIslandSeperated(target);
-
-                foreach (Visual descendant in target.GetVisualDescendants())
-                {
-                    // Clean up any legacy managed effect previously placed on containers (ComponentBase / ContentPresenter / etc.)
-                    if (descendant is not TextBlock && !(descendant is Control ic && ic.GetType().Name.EndsWith("Icon", StringComparison.Ordinal)))
-                    {
-                        if (descendant is StyledElement se && se.GetValue(IsManagedEffectProperty))
-                        {
-                            descendant.ClearValue(Visual.EffectProperty);
-                            se.ClearValue(IsManagedEffectProperty);
-                        }
-                        continue;
-                    }
-
-                    if (targetIsMergedRoot && isSeparated && HasAncestorComponentPresenter(descendant, target))
-                    {
-                        continue;
-                    }
-
-                    if (HasCustomForegroundAncestor(descendant, target))
-                    {
-                        if (descendant is StyledElement se && se.GetValue(IsManagedEffectProperty))
-                        {
-                            descendant.ClearValue(Visual.EffectProperty);
-                            se.ClearValue(IsManagedEffectProperty);
-                        }
-                        continue;
-                    }
-
-                    if (descendant is Control leaf && (leaf.Effect == null || leaf.GetValue(IsManagedEffectProperty)))
-                    {
-                        bool isFaded = HasFadedLessonAncestor(leaf, target);
-                        double blur;
-                        double offsetY;
-                        double opacity;
-                        Color effectColor;
-
-                        if (isOutlineMode)
-                        {
-                            bool isWhiteOutline = baseColor.R > 200 && baseColor.G > 200 && baseColor.B > 200;
-                            if (isFaded)
-                            {
-                                // Completed lessons already sit at Opacity=0.6; keep the edge ultra-tight and subtle so glyphs stay crisp.
-                                effectColor = isWhiteOutline ? Color.FromArgb(210, 255, 255, 255) : Color.FromArgb(185, 0, 0, 0);
-                                blur = 0.8;
-                                offsetY = 0.0;
-                                opacity = isWhiteOutline ? 0.78 : 0.68;
-                            }
-                            else
-                            {
-                                effectColor = isWhiteOutline ? Color.FromArgb(242, 255, 255, 255) : Color.FromArgb(230, 0, 0, 0);
-                                blur = 1.1;
-                                offsetY = 0.0;
-                                opacity = isWhiteOutline ? 0.94 : 0.9;
-                            }
-                        }
-                        else
-                        {
-                            effectColor = baseColor;
-                            blur = isFaded ? 1.0 : 1.5;
-                            offsetY = isFaded ? 0.4 : 0.6;
-                            opacity = isFaded ? 0.5 : 0.72;
-                        }
-
-                        if (!leaf.GetValue(IsManagedEffectProperty))
-                        {
-                            leaf.SetValue(IsManagedEffectProperty, true);
-                        }
-                        SetOutlineEffectIfNeeded(leaf, effectColor, blur, offsetY, opacity);
-                    }
-                }
-            }
-            catch
-            {
-            }
         }
 
         private static void ClearDescendantManagedEffects(Control target)
