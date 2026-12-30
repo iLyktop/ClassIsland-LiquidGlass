@@ -168,7 +168,19 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 
 	private int _unionMaxY = int.MinValue;
 
+	private int _unionCycleMinX = int.MaxValue;
+
+	private int _unionCycleMinY = int.MaxValue;
+
+	private int _unionCycleMaxX = int.MinValue;
+
+	private int _unionCycleMaxY = int.MinValue;
+
 	private long _unionWindowStartTicks;
+
+	private long _affinityJustAppliedTicks;
+
+	private bool _wasAffinityMissing = true;
 
 	private const uint SPI_GETDESKWALLPAPER = 115u;
 
@@ -195,6 +207,8 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 	public float LastMeasuredLuminance { get; private set; } = 0.25f;
 
 	public double MeasuredCaptureFps { get; private set; }
+
+	public long PublishedVersion => Interlocked.Read(ref _publishedVersion);
 
 	public static DesktopBackdropCaptureService Instance { get; } = new DesktopBackdropCaptureService();
 
@@ -281,20 +295,46 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 		int unionMaxY;
 		lock (_reqLock)
 		{
-			if ((timestamp - _unionWindowStartTicks) * 1000 / Stopwatch.Frequency > 120)
+			if (_unionMaxX < _unionMinX)
 			{
 				_unionMinX = minX;
 				_unionMinY = minY;
 				_unionMaxX = maxX;
 				_unionMaxY = maxY;
+				_unionCycleMinX = minX;
+				_unionCycleMinY = minY;
+				_unionCycleMaxX = maxX;
+				_unionCycleMaxY = maxY;
 				_unionWindowStartTicks = timestamp;
 			}
 			else
 			{
-				_unionMinX = Math.Min(_unionMinX, minX);
-				_unionMinY = Math.Min(_unionMinY, minY);
-				_unionMaxX = Math.Max(_unionMaxX, maxX);
-				_unionMaxY = Math.Max(_unionMaxY, maxY);
+				if (minX < _unionMinX || minY < _unionMinY || maxX > _unionMaxX || maxY > _unionMaxY)
+				{
+					_unionMinX = Math.Min(_unionMinX, minX);
+					_unionMinY = Math.Min(_unionMinY, minY);
+					_unionMaxX = Math.Max(_unionMaxX, maxX);
+					_unionMaxY = Math.Max(_unionMaxY, maxY);
+				}
+				_unionCycleMinX = Math.Min(_unionCycleMinX, minX);
+				_unionCycleMinY = Math.Min(_unionCycleMinY, minY);
+				_unionCycleMaxX = Math.Max(_unionCycleMaxX, maxX);
+				_unionCycleMaxY = Math.Max(_unionCycleMaxY, maxY);
+
+				long cycleElapsedMs = (timestamp - _unionWindowStartTicks) * 1000 / Stopwatch.Frequency;
+				if (cycleElapsedMs > 600)
+				{
+					// Shrink only after collecting all active islands over a generous 600ms cycle
+					_unionMinX = _unionCycleMinX;
+					_unionMinY = _unionCycleMinY;
+					_unionMaxX = _unionCycleMaxX;
+					_unionMaxY = _unionCycleMaxY;
+					_unionCycleMinX = minX;
+					_unionCycleMinY = minY;
+					_unionCycleMaxX = maxX;
+					_unionCycleMaxY = maxY;
+					_unionWindowStartTicks = timestamp;
+				}
 			}
 			unionMinX = _unionMinX;
 			unionMinY = _unionMinY;
@@ -383,52 +423,80 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 
 	public bool TrySampleRegionLuminance(int screenMinX, int screenMinY, int screenMaxX, int screenMaxY, out float luminance)
 	{
+		return TrySampleRegionLuminance(screenMinX, screenMinY, screenMaxX, screenMaxY, out luminance, updateGlobalSummary: false);
+	}
+
+	public bool TrySampleRegionLuminance(int screenMinX, int screenMinY, int screenMaxX, int screenMaxY, out float luminance, bool updateGlobalSummary)
+	{
 		luminance = LastMeasuredLuminance;
-		if (screenMaxX <= screenMinX || screenMaxY <= screenMinY)
+		int reqW = screenMaxX - screenMinX;
+		int reqH = screenMaxY - screenMinY;
+		if (reqW <= 0 || reqH <= 0)
 		{
 			return false;
 		}
+		Span<float> samples = stackalloc float[45];
+		int sampleCount = 0;
 		lock (_frameLock)
 		{
 			if (_publishedPixels == null || _pubW <= 0 || _pubH <= 0)
 			{
 				return false;
 			}
-			int num = Math.Clamp(screenMinX - _pubX, 0, _pubW - 1);
-			int num2 = Math.Clamp(screenMinY - _pubY, 0, _pubH - 1);
-			int num3 = Math.Clamp(screenMaxX - _pubX, 0, _pubW - 1);
-			int num4 = Math.Clamp(screenMaxY - _pubY, 0, _pubH - 1);
-			if (num3 <= num || num4 <= num2)
+			int pubRight = _pubX + _pubW;
+			int pubBottom = _pubY + _pubH;
+			int ix0 = Math.Max(screenMinX, _pubX);
+			int iy0 = Math.Max(screenMinY, _pubY);
+			int ix1 = Math.Min(screenMaxX, pubRight);
+			int iy1 = Math.Min(screenMaxY, pubBottom);
+			int interW = ix1 - ix0;
+			int interH = iy1 - iy0;
+			// Require meaningful overlap so a sliver at the capture edge cannot misclassify the whole island
+			if (interW <= 0 || interH <= 0 || interW * 2 < reqW || interH * 2 < reqH)
 			{
 				return false;
 			}
-			double num5 = 0.0;
-			int num6 = 0;
-			for (int i = 0; i < 4; i++)
+			int relX0 = ix0 - _pubX;
+			int relY0 = iy0 - _pubY;
+			for (int i = 0; i < 5; i++)
 			{
-				int num7 = (num2 + (int)((double)(num4 - num2) * (((double)i + 0.5) / 4.0))) * _pubW * 4;
-				for (int j = 0; j < 10; j++)
+				int py = Math.Clamp(relY0 + (int)((double)interH * ((i + 0.5) / 5.0)), 0, _pubH - 1);
+				int rowOffset = py * _pubW * 4;
+				for (int j = 0; j < 9; j++)
 				{
-					int num8 = num + (int)((double)(num3 - num) * (((double)j + 0.5) / 10.0));
-					int num9 = num7 + num8 * 4;
-					if (num9 + 2 < _publishedPixels.Length)
+					int px = Math.Clamp(relX0 + (int)((double)interW * ((j + 0.5) / 9.0)), 0, _pubW - 1);
+					int idx = rowOffset + px * 4;
+					if (idx + 2 < _publishedPixels.Length)
 					{
-						byte b = _publishedPixels[num9];
-						byte b2 = _publishedPixels[num9 + 1];
-						byte b3 = _publishedPixels[num9 + 2];
-						num5 += (0.2126 * (double)(int)b3 + 0.7152 * (double)(int)b2 + 0.0722 * (double)(int)b) / 255.0;
-						num6++;
+						byte b = _publishedPixels[idx];
+						byte g = _publishedPixels[idx + 1];
+						byte r = _publishedPixels[idx + 2];
+						samples[sampleCount++] = (float)((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0);
 					}
 				}
 			}
-			if (num6 == 0)
-			{
-				return false;
-			}
-			luminance = (float)(num5 / (double)num6);
-			LastMeasuredLuminance = luminance;
-			return true;
 		}
+		if (sampleCount == 0)
+		{
+			return false;
+		}
+		// Compute a 15% trimmed mean outside _frameLock so narrow bright/dark artifacts cannot skew backdrop polarity
+		Span<float> used = samples.Slice(0, sampleCount);
+		used.Sort();
+		int trim = sampleCount >= 10 ? sampleCount / 7 : 0;
+		double sum = 0.0;
+		int kept = 0;
+		for (int i = trim; i < sampleCount - trim; i++)
+		{
+			sum += used[i];
+			kept++;
+		}
+		luminance = kept > 0 ? (float)(sum / kept) : used[sampleCount / 2];
+		if (updateGlobalSummary)
+		{
+			LastMeasuredLuminance = luminance;
+		}
+		return true;
 	}
 
 	public void SyncCaptureExclusionForWindow(nint hwnd, bool excludeFromCapture)
@@ -595,11 +663,24 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 				if (targetExcludeHwnd != IntPtr.Zero && !_pausedForEditMode)
 				{
 					flag = GetWindowDisplayAffinity(targetExcludeHwnd, out var pdwAffinity) && pdwAffinity == 17;
-					if (!flag && !_pausedForEditMode && (timestamp - _lastAffinityCheckTicks) * 1000 / frequency > 60)
+					if (!flag)
 					{
-						_lastAffinityCheckTicks = timestamp;
-						SyncCaptureExclusionForWindow(targetExcludeHwnd, excludeFromCapture: true);
+						_wasAffinityMissing = true;
+						if ((timestamp - _lastAffinityCheckTicks) * 1000 / frequency > 60)
+						{
+							_lastAffinityCheckTicks = timestamp;
+							SyncCaptureExclusionForWindow(targetExcludeHwnd, excludeFromCapture: true);
+						}
 					}
+					else if (_wasAffinityMissing)
+					{
+						_wasAffinityMissing = false;
+						_affinityJustAppliedTicks = timestamp;
+					}
+				}
+				if (flag && _affinityJustAppliedTicks != 0L && (timestamp - _affinityJustAppliedTicks) * 1000 / frequency < 50)
+				{
+					flag = false;
 				}
 				try
 				{
@@ -621,7 +702,8 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 								bool published = false;
 								try
 								{
-									DxgiCaptureStatus dxgiCaptureStatus = dxgiDesktopDuplicator.TryCaptureStrip(reqX, reqY, reqW, reqH, array, flag3, flag3 ? 4u : 0u);
+									uint dxgiWaitMs = flag3 ? 4u : (uint)Math.Clamp(1000 / Math.Clamp(LiquidGlassConfig.BackdropCaptureFps, 10, 120), 8, 25);
+									DxgiCaptureStatus dxgiCaptureStatus = dxgiDesktopDuplicator.TryCaptureStrip(reqX, reqY, reqW, reqH, array, flag3, dxgiWaitMs);
 									if (dxgiCaptureStatus == DxgiCaptureStatus.AccessLost)
 									{
 										if (dxgiDesktopDuplicator.TryInitialize(num9, num10))
@@ -857,7 +939,7 @@ public sealed class DesktopBackdropCaptureService : IDisposable
 				_pubY = y;
 				_pubW = w;
 				_pubH = h;
-				_publishedVersion++;
+				Interlocked.Increment(ref _publishedVersion);
 				if (isRealCapture)
 				{
 					_lastRealCaptureTicks = Stopwatch.GetTimestamp();

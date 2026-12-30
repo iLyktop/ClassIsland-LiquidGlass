@@ -557,6 +557,10 @@ public class LiquidGlassBorder : Decorator
 
 	private double _lastAdaptiveLuminanceSampleTime = -1.0;
 
+	private long _lastRenderedBackdropVersion = -1L;
+
+	private long _lastLuminanceBackdropVersion = -1L;
+
 	private bool _hasAdaptiveSample;
 
 	private bool _wasInEditMode;
@@ -755,7 +759,16 @@ public class LiquidGlassBorder : Decorator
 			return;
 		}
 		TopLevel? topLevel = TopLevel.GetTopLevel((Visual)(object)this);
-		if (ResolveBackdropMode(topLevel) != LiquidGlassBackdropMode.DesktopCapture && now - _lastAmbientRenderTime < 0.032)
+		LiquidGlassBackdropMode resolvedMode = ResolveBackdropMode(topLevel);
+		if (resolvedMode == LiquidGlassBackdropMode.DesktopCapture)
+		{
+			long publishedVersion = DesktopBackdropCaptureService.Instance.PublishedVersion;
+			if (publishedVersion == _lastRenderedBackdropVersion && now - _lastAmbientRenderTime < 0.05)
+			{
+				return;
+			}
+		}
+		else if (now - _lastAmbientRenderTime < 0.032)
 		{
 			return;
 		}
@@ -1076,16 +1089,25 @@ public class LiquidGlassBorder : Decorator
 				IPlatformHandle val8 = topLevel.TryGetPlatformHandle();
 				hwnd = ((val8 != null) ? val8.Handle : IntPtr.Zero);
 				winScreenOrigin = VisualExtensions.PointToScreen((Visual)(object)topLevel, new Point(0.0, 0.0));
+				long publishedVersion = DesktopBackdropCaptureService.Instance.PublishedVersion;
+				_lastRenderedBackdropVersion = publishedVersion;
 				if (LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.Adaptive || LiquidGlassConfig.TextColorMode == ScheduleTextColorMode.AdaptiveWithOutline)
 				{
-					if (_lastAdaptiveLuminanceSampleTime < 0.0 || elapsed - _lastAdaptiveLuminanceSampleTime >= 0.1)
+					bool versionChanged = publishedVersion != _lastLuminanceBackdropVersion;
+					if ((_lastAdaptiveLuminanceSampleTime < 0.0 || (versionChanged && elapsed - _lastAdaptiveLuminanceSampleTime >= 0.14)))
 					{
 						_lastAdaptiveLuminanceSampleTime = elapsed;
 						PixelPoint val9 = VisualExtensions.PointToScreen((Visual)(object)this, new Point(0.0, 0.0));
 						PixelPoint val10 = VisualExtensions.PointToScreen((Visual)(object)this, new Point(val.Width, val.Height));
 						if (DesktopBackdropCaptureService.Instance.TrySampleRegionLuminance(val9.X, val9.Y, val10.X, val10.Y, out var luminance))
 						{
-							if (_adaptiveGlassDark && luminance > 0.56f)
+							_lastLuminanceBackdropVersion = publishedVersion;
+							if (!_hasAdaptiveSample)
+							{
+								_adaptiveGlassDark = luminance < 0.5f;
+								_hasAdaptiveSample = true;
+							}
+							else if (_adaptiveGlassDark && luminance > 0.56f)
 							{
 								_adaptiveGlassDark = false;
 							}
@@ -1093,7 +1115,6 @@ public class LiquidGlassBorder : Decorator
 							{
 								_adaptiveGlassDark = true;
 							}
-							_hasAdaptiveSample = true;
 						}
 					}
 					if (_hasAdaptiveSample)

@@ -118,6 +118,17 @@ public sealed class LiquidGlassHostService : IHostedService, IDisposable
     private static readonly ConditionalWeakTable<Grid, object> UnclippedGridRoots = new();
     private static readonly ConditionalWeakTable<Border, BorderGlassBinder> EnhancedGlassBorders = new();
     private static readonly ConditionalWeakTable<Window, object> HookedMainWindows = new();
+    private static readonly ConditionalWeakTable<Control, object> TransparentLessonLists = new();
+
+    private static readonly string[] LessonItemBackgroundKeys =
+    {
+        "ListViewItemBackground",
+        "ListViewItemBackgroundPointerOver",
+        "ListViewItemBackgroundPressed",
+        "ListViewItemBackgroundSelected",
+        "ListViewItemBackgroundSelectedPointerOver",
+        "ListViewItemBackgroundSelectedPressed"
+    };
 
     private LiquidGlassPluginTheme? _themeStyles;
     private IDisposable? _windowOpenedSub;
@@ -499,12 +510,46 @@ public sealed class LiquidGlassHostService : IHostedService, IDisposable
             return;
         }
         string typeName = control.GetType().Name;
+        if (typeName == "LessonsListBox")
+        {
+            if (IsInsideMainWindow(control))
+            {
+                EnsureTransparentLessonsListBox(control);
+            }
+            ScheduleTextOutlineAssist.RefreshHostForDescendant(control);
+            return;
+        }
         if (typeName == "LessonControlExpanded"
             || typeName == "LessonControlMinimized"
             || typeName.Contains("NotificationProvider", StringComparison.Ordinal))
         {
             ScheduleTextOutlineAssist.RefreshHostForDescendant(control);
             Dispatcher.UIThread.Post(() => ScheduleTextOutlineAssist.RefreshHostForDescendant(control), DispatcherPriority.Render);
+        }
+    }
+
+    private static bool IsInsideMainWindow(Control control)
+    {
+        TopLevel? topLevel = TopLevel.GetTopLevel(control);
+        return topLevel != null && (topLevel == AppBase.Current.MainWindow || topLevel.GetType().Name == "MainWindow");
+    }
+
+    private static void EnsureTransparentLessonsListBox(Control listBox)
+    {
+        if (TransparentLessonLists.TryGetValue(listBox, out _))
+        {
+            return;
+        }
+        TransparentLessonLists.Add(listBox, new object());
+        try
+        {
+            foreach (string key in LessonItemBackgroundKeys)
+            {
+                listBox.Resources[key] = Brushes.Transparent;
+            }
+        }
+        catch
+        {
         }
     }
 
@@ -565,6 +610,12 @@ public sealed class LiquidGlassHostService : IHostedService, IDisposable
                 if (visualDescendant is Border border && IsMainWindowLineBackgroundBorder(border))
                 {
                     EnhanceMainWindowLineBackgroundBorder(border);
+                    continue;
+                }
+
+                if (visualDescendant is Control ctrl && ctrl.GetType().Name == "LessonsListBox")
+                {
+                    EnsureTransparentLessonsListBox(ctrl);
                     continue;
                 }
 

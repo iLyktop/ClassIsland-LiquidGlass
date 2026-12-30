@@ -130,7 +130,8 @@ public sealed class MainWindowJellyController : IDisposable
         }
 
         double elapsed = now - _lastTickTime;
-        if (elapsed < 0.003)
+        double minInterval = (_wasHovered || _physics.IsDragging || _physics.IsActive) ? 0.003 : 0.03;
+        if (elapsed < minInterval)
         {
             return;
         }
